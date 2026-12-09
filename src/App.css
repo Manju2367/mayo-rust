@@ -43,6 +43,8 @@
   overflow-y: auto;
   min-width: 0;
   overflow-x: hidden;
+  --focus-outline-offset: calc(-1 * var(--focus-outline-width));
+  --button-focus-offset: calc(-1 * var(--focus-outline-width));
 }
 
 .app-footer {
