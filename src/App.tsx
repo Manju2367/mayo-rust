@@ -164,6 +164,27 @@ function App() {
     let unlistenFocus: (() => void) | undefined;
     let unlistenClose: (() => void) | undefined;
     let unlistenTrayQuit: (() => void) | undefined;
+    let unlistenWindowShown: (() => void) | undefined;
+
+    function focusCurrentPage() {
+      requestAnimationFrame(() => {
+        if (isQuitDialogOpenRef.current) return;
+        if (currentPageRef.current === "memo") {
+          memoInput.current?.focus();
+        } else {
+          document.getElementById("note-list-panel")?.focus();
+        }
+      });
+    }
+
+    void listen("window-shown", focusCurrentPage).then((stopListening) => {
+      if (disposed) stopListening();
+      else unlistenWindowShown = stopListening;
+    });
+
+    void appWindow.isFocused().then((focused) => {
+      if (focused) focusCurrentPage();
+    });
 
     void listen("tray-quit-request", () => {
       trayQuitRef.current = true;
@@ -189,12 +210,7 @@ function App() {
           void appWindow.hide();
           return;
         }
-        if (isQuitDialogOpenRef.current) return;
-        if (currentPageRef.current === "memo") {
-          memoInput.current?.focus();
-        } else {
-          document.getElementById("note-list-panel")?.focus();
-        }
+        focusCurrentPage();
       })
       .then((stopListening) => {
         if (disposed) stopListening();
@@ -218,6 +234,7 @@ function App() {
       unlistenFocus?.();
       unlistenClose?.();
       unlistenTrayQuit?.();
+      unlistenWindowShown?.();
     };
   }, []);
 
