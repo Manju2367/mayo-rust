@@ -54,6 +54,7 @@ function App() {
   const installUpdateAfterQuitRef = useRef(false);
   const shortcutActionsRef = useRef({
     save: () => {},
+    saveAsNew: () => {},
     create: () => {},
     toggleList: () => {},
     escape: () => {},
@@ -177,7 +178,16 @@ function App() {
       });
     }
 
-    void listen("window-shown", focusCurrentPage).then((stopListening) => {
+    function focusShownWindow() {
+      requestAnimationFrame(() => {
+        void appWindow
+          .setFocus()
+          .then(focusCurrentPage)
+          .catch((error: unknown) => console.error("ウィンドウにフォーカスできませんでした。", error));
+      });
+    }
+
+    void listen("window-shown", focusShownWindow).then((stopListening) => {
       if (disposed) stopListening();
       else unlistenWindowShown = stopListening;
     });
@@ -240,6 +250,7 @@ function App() {
 
   shortcutActionsRef.current = {
     save: () => void saveMemo(),
+    saveAsNew: () => void saveMemoAsNew(),
     create: requestNewMemo,
     toggleList: () => setCurrentPage((page) => page === "memo" ? "list" : "memo"),
     escape: () => {
@@ -257,7 +268,10 @@ function App() {
       if (event.isComposing || isDialogOpenRef.current) return;
       const key = event.key.toLowerCase();
       const hasModifier = event.ctrlKey || event.metaKey;
-      if (hasModifier && !event.altKey && !event.shiftKey && key === "s") {
+      if (hasModifier && !event.altKey && event.shiftKey && key === "s") {
+        event.preventDefault();
+        shortcutActionsRef.current.saveAsNew();
+      } else if (hasModifier && !event.altKey && !event.shiftKey && key === "s") {
         event.preventDefault();
         shortcutActionsRef.current.save();
       } else if (hasModifier && !event.altKey && !event.shiftKey && key === "n") {
@@ -297,6 +311,33 @@ function App() {
       return !hasMoreChanges;
     } catch (error) {
       setSaveStatus(error instanceof Error ? error.message : "メモを保存できませんでした。");
+      return false;
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  /** 現在のメモを新しいファイルへ保存し、そのファイルを開いた状態にします。 */
+  async function saveMemoAsNew(): Promise<boolean> {
+    if (filename === null) return saveMemo();
+    if (isSaving) return false;
+
+    const content = memo;
+    setIsSaving(true);
+    setSaveStatus("新しいメモを保存中…");
+
+    try {
+      const savedFilename = await invoke<string>("save_note_as_new", {
+        note: content,
+        currentFilename: filename,
+      });
+      const hasMoreChanges = memoInput.current?.value !== content;
+      setFilename(savedFilename);
+      setSavedMemo(content);
+      setSaveStatus(hasMoreChanges ? "新しいメモを保存しました。続きの変更は未保存です。" : "新しいメモを保存しました。");
+      return !hasMoreChanges;
+    } catch (error) {
+      setSaveStatus(error instanceof Error ? error.message : "新しいメモを保存できませんでした。");
       return false;
     } finally {
       setIsSaving(false);
@@ -534,7 +575,7 @@ function App() {
         <HStack className="app-footer" justify="between" vAlign="center" wrap="wrap">
           <Text color="secondary">
             {currentPage === "memo" ? (
-              <> <kbd>Ctrl+S</kbd> 保存　|　<kbd>Ctrl+N</kbd> 新規 </>
+              <> <kbd>Ctrl+S</kbd> 保存　|　<kbd>Ctrl+Shift+S</kbd> 新規メモ保存　|　<kbd>Ctrl+N</kbd> 新規 </>
             ) : (
               <><kbd>↑</kbd><kbd>↓</kbd> 選択　|　<kbd>Enter</kbd> 開く　|　<kbd>D</kbd> 削除　|　<kbd>Ctrl+Shift+D</kbd> 即時削除</>
             )}

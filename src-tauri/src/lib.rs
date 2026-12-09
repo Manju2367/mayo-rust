@@ -70,6 +70,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             notes::save_note,
+            notes::save_note_as_new,
             notes::list_notes,
             notes::open_note,
             notes::delete_note,

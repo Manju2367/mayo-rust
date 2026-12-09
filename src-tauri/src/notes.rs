@@ -1,5 +1,6 @@
 use serde::Serialize;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
@@ -104,9 +105,113 @@ fn title_from_first_line(first_line: &str) -> String {
     title
 }
 
+/// 本文タイトルに連番を付けた既存ファイル名かを判定します。
+fn is_numbered_copy(filename_stem: &str, title: &str) -> bool {
+    let Some(number) = filename_stem
+        .strip_prefix(title)
+        .and_then(|suffix| suffix.strip_prefix(" ("))
+        .and_then(|suffix| suffix.strip_suffix(')'))
+    else {
+        return false;
+    };
+
+    !number.is_empty()
+        && number.chars().all(|character| character.is_ascii_digit())
+        && number.parse::<u64>().is_ok_and(|number| number > 0)
+}
+
+/// 空きがある `.txt` 名を番号付きで選び、新しいメモを既存ファイルへ上書きせず保存します。
+fn save_new_note(directory: &Path, title: &str, note: &str) -> Result<String, String> {
+    let mut number = 0_u64;
+
+    loop {
+        let filename = if number == 0 {
+            format!("{title}.txt")
+        } else {
+            format!("{title} ({number}).txt")
+        };
+        let path = directory.join(&filename);
+        let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                number = number
+                    .checked_add(1)
+                    .ok_or_else(|| "メモのファイル名を決められませんでした。".to_owned())?;
+                continue;
+            }
+            Err(error) => return Err(format!("メモを保存できませんでした: {error}")),
+        };
+
+        if let Err(error) = file.write_all(note.as_bytes()) {
+            drop(file);
+            let _ = fs::remove_file(&path);
+            return Err(format!("メモを保存できませんでした: {error}"));
+        }
+
+        return Ok(filename);
+    }
+}
+
 #[tauri::command]
 /// メモを保存し、現在のファイル名を返します。
 pub fn save_note(
+    app: AppHandle,
+    note: String,
+    current_filename: Option<String>,
+) -> Result<String, String> {
+    if let Some(filename) = &current_filename {
+        validate_filename(filename)?;
+    }
+
+    let first_line = note.split('\n').next().unwrap_or_default();
+    let title = match &current_filename {
+        Some(filename) => {
+            let current_title = Path::new(filename)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or("メモ");
+            let content_title = title_from_first_line(first_line);
+
+            if first_line.trim().is_empty() || is_numbered_copy(current_title, &content_title) {
+                current_title.to_owned()
+            } else {
+                content_title
+            }
+        }
+        None => title_from_first_line(first_line),
+    };
+    let filename = format!("{title}.txt");
+    let directory = notes_directory(&app)?;
+
+    let Some(current_filename) = current_filename else {
+        return save_new_note(&directory, &title, &note);
+    };
+
+    let next_path = directory.join(&filename);
+
+    let current_path = directory.join(&current_filename);
+    if current_filename != filename {
+        if next_path.exists() {
+            return Err(format!("ファイル {filename} は既に存在します。"));
+        }
+
+        fs::rename(&current_path, &next_path)
+            .map_err(|error| format!("メモの名前を変更できませんでした: {error}"))?;
+        if let Err(error) = fs::write(&next_path, note) {
+            let _ = fs::rename(&next_path, &current_path);
+            return Err(format!("メモを保存できませんでした: {error}"));
+        }
+    } else {
+        fs::write(&next_path, note)
+            .map_err(|error| format!("メモを保存できませんでした: {error}"))?;
+    }
+
+    Ok(filename)
+}
+
+#[tauri::command]
+/// 現在のメモを別のファイルとして保存し、保存したファイル名を返します。
+pub fn save_note_as_new(
     app: AppHandle,
     note: String,
     current_filename: Option<String>,
@@ -124,33 +229,8 @@ pub fn save_note(
             .to_owned(),
         _ => title_from_first_line(first_line),
     };
-    let filename = format!("{title}.txt");
     let directory = notes_directory(&app)?;
-    let next_path = directory.join(&filename);
-
-    if let Some(current_filename) = current_filename {
-        let current_path = directory.join(&current_filename);
-        if current_filename != filename {
-            if next_path.exists() {
-                return Err(format!("ファイル {filename} は既に存在します。"));
-            }
-
-            fs::rename(&current_path, &next_path)
-                .map_err(|error| format!("メモの名前を変更できませんでした: {error}"))?;
-            if let Err(error) = fs::write(&next_path, note) {
-                let _ = fs::rename(&next_path, &current_path);
-                return Err(format!("メモを保存できませんでした: {error}"));
-            }
-        } else {
-            fs::write(&next_path, note)
-                .map_err(|error| format!("メモを保存できませんでした: {error}"))?;
-        }
-    } else {
-        fs::write(&next_path, note)
-            .map_err(|error| format!("メモを保存できませんでした: {error}"))?;
-    }
-
-    Ok(filename)
+    save_new_note(&directory, &title, &note)
 }
 
 #[tauri::command]
