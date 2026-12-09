@@ -88,7 +88,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted }: NoteListProps) {
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
-    const allowedHeaders = Array.from(panel.querySelectorAll<HTMLElement>("thead button, thead [tabindex]"));
+    const allowedHeaders = Array.from(panel.querySelectorAll<HTMLElement>("thead button"));
     const allFocusable = Array.from(panel.querySelectorAll<HTMLElement>(
       "button, a[href], input, select, textarea, [tabindex]",
     ));
@@ -119,9 +119,6 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted }: NoteListProps) {
   }, [pendingDelete]);
 
   useEffect(() => {
-    if (!selectedFilename) {
-      panelRef.current?.focus();
-    }
     const rows = Array.from(panelRef.current?.querySelectorAll("tbody tr") ?? []);
     for (const row of rows) {
       const filename = Array.from(row.querySelectorAll("button"))[0]?.textContent?.trim();
@@ -141,6 +138,10 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted }: NoteListProps) {
     },
   });
   const sortPlugin = useTableSortable<NoteTableRow, SortKey>(sortConfig);
+
+  useEffect(() => {
+    setSelectedFilename(null);
+  }, [sortConfig]);
 
   function focusNote(filename: string) {
     const button = Array.from(panelRef.current?.querySelectorAll("button") ?? [])
@@ -306,7 +307,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted }: NoteListProps) {
       gap={3}
       onKeyDownCapture={(event) => {
         if (event.key !== "Tab" || pendingDelete !== null) return;
-        const headers = Array.from(panelRef.current?.querySelectorAll<HTMLElement>("thead button, thead [tabindex]") ?? []);
+        const headers = Array.from(panelRef.current?.querySelectorAll<HTMLElement>("thead button") ?? []);
         if (headers.length === 0) return;
         event.preventDefault();
         const currentIndex = headers.indexOf(document.activeElement as HTMLElement);
