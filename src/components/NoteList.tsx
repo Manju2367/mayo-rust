@@ -174,7 +174,7 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
     {
       key: "filename",
       header: "ファイル名",
-      width: proportional(1, { minWidth: 180 }),
+      width: proportional(1),
       sortable: true,
       renderCell: (note) => (
         <Button
@@ -191,7 +191,7 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
     {
       key: "updatedAt",
       header: "更新日時",
-      width: proportional(1, { minWidth: 180 }),
+      width: proportional(1),
       sortable: true,
       renderCell: (note) => (
         <Button
@@ -260,11 +260,6 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
 
   function handleListKeydown(event: React.KeyboardEvent<HTMLElement>) {
     if (event.nativeEvent.isComposing || pendingDelete !== null) return;
-    if (event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-      event.preventDefault();
-      onBack();
-      return;
-    }
     const target = event.target as HTMLElement;
     const rowButton = target.closest("button");
 
@@ -353,6 +348,7 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
           plugins={{ sort: sortPlugin }}
           density="compact"
           hasHover
+          className="note-list-table"
           textOverflow="truncate"
           emptyState={
             <EmptyState

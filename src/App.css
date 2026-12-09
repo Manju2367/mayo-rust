@@ -6,6 +6,17 @@
 .note-list-panel {
   max-height: 100vh;
   overflow-y: auto;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.note-list-table {
+  width: 100%;
+}
+
+.note-list-table table {
+  width: 100%;
+  table-layout: fixed;
 }
 
 .note-list-panel tbody tr[data-selected] {

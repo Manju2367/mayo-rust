@@ -125,6 +125,10 @@ function App() {
       } else if (hasModifier && !event.altKey && !event.shiftKey && key === "l") {
         event.preventDefault();
         shortcutActionsRef.current.toggleList();
+      } else if (event.key === "Escape" && !hasModifier && !event.altKey && !event.shiftKey) {
+        if (isDialogOpenRef.current) return;
+        event.preventDefault();
+        shortcutActionsRef.current.escape();
       }
     }
 
@@ -285,13 +289,6 @@ function App() {
                 setSaveStatus("");
               }}
               onKeyDown={(event) => {
-                if (event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-                  event.preventDefault();
-                  void getCurrentWindow().hide().catch((error: unknown) => {
-                    setSaveStatus(error instanceof Error ? error.message : "ウィンドウを隠せませんでした。");
-                  });
-                  return;
-                }
                 if (event.key !== "Tab") return;
                 event.preventDefault();
                 const input = memoInput.current;
