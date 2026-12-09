@@ -45,6 +45,12 @@ function App() {
   const currentPageRef = useRef(currentPage);
   const isQuitDialogOpenRef = useRef(false);
   const allowQuitRef = useRef(false);
+  const shortcutActionsRef = useRef({
+    save: () => {},
+    create: () => {},
+    toggleList: () => {},
+    escape: () => {},
+  });
   const isDirty = memo !== savedMemo;
 
   useEffect(() => {
@@ -52,6 +58,11 @@ function App() {
     currentPageRef.current = currentPage;
     isQuitDialogOpenRef.current = isQuitDialogOpen;
   }, [currentPage, isDirty, isQuitDialogOpen]);
+
+  useEffect(() => {
+    if (currentPage === "memo" && !isQuitDialogOpen) memoInput.current?.focus();
+    if (currentPage === "list") document.getElementById("note-list-panel")?.focus();
+  }, [currentPage, isQuitDialogOpen]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -63,8 +74,11 @@ function App() {
 
     void appWindow
       .onFocusChanged(({ payload: focused }) => {
-        if (focused && currentPageRef.current === "memo" && !isQuitDialogOpenRef.current) {
+        if (!focused || isQuitDialogOpenRef.current) return;
+        if (currentPageRef.current === "memo") {
           memoInput.current?.focus();
+        } else {
+          document.getElementById("note-list-panel")?.focus();
         }
       })
       .then((stopListening) => {
@@ -89,6 +103,43 @@ function App() {
       unlistenFocus?.();
       unlistenClose?.();
     };
+  }, []);
+
+  shortcutActionsRef.current = {
+    save: () => void saveMemo(),
+    create: requestNewMemo,
+    toggleList: () => setCurrentPage((page) => page === "memo" ? "list" : "memo"),
+    escape: () => {
+      if (currentPageRef.current === "list") {
+        setCurrentPage("memo");
+        memoInput.current?.focus();
+      } else if (isTauri()) {
+        void getCurrentWindow().hide();
+      }
+    },
+  };
+
+  useEffect(() => {
+    function handleShortcut(event: KeyboardEvent) {
+      if (event.isComposing || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      const key = event.key.toLowerCase();
+      const hasModifier = event.ctrlKey || event.metaKey;
+      if (hasModifier && !event.altKey && !event.shiftKey && key === "s") {
+        event.preventDefault();
+        shortcutActionsRef.current.save();
+      } else if (hasModifier && !event.altKey && !event.shiftKey && key === "n") {
+        event.preventDefault();
+        shortcutActionsRef.current.create();
+      } else if (hasModifier && !event.altKey && !event.shiftKey && key === "l") {
+        event.preventDefault();
+        shortcutActionsRef.current.toggleList();
+      } else if (event.key === "Escape" && !hasModifier && !event.altKey && !event.shiftKey) {
+        shortcutActionsRef.current.escape();
+      }
+    }
+
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
   }, []);
 
   /** 入力中の内容をRustコマンドへ渡して保存します。 */

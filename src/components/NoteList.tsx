@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
@@ -62,6 +62,8 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
   const [pendingDelete, setPendingDelete] = useState<NoteSummary | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [selectedFilename, setSelectedFilename] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
 
   const loadNotes = useCallback(async () => {
     setIsLoading(true);
@@ -79,6 +81,20 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
     void loadNotes();
   }, [loadNotes]);
 
+  useEffect(() => {
+    panelRef.current?.focus();
+  }, [panelRef]);
+
+  useEffect(() => {
+    if (!selectedFilename) {
+      panelRef.current?.focus();
+      return;
+    }
+    const button = Array.from(panelRef.current?.querySelectorAll("button") ?? [])
+      .find((item) => item.textContent?.trim() === selectedFilename);
+    button?.focus();
+  }, [selectedFilename, notes]);
+
   const { sortedData, sortConfig } = useTableSortableState<NoteTableRow, SortKey>({
     data: useMemo(() => notes.map((note) => ({ ...note, actions: "" })), [notes]),
     defaultSort: [{ sortKey: "updatedAt", direction: "descending" }],
@@ -88,6 +104,13 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
     },
   });
   const sortPlugin = useTableSortable<NoteTableRow, SortKey>(sortConfig);
+
+  function focusNote(filename: string) {
+    const button = Array.from(panelRef.current?.querySelectorAll("button") ?? [])
+      .find((item) => item.textContent?.trim() === filename);
+    setSelectedFilename(filename);
+    button?.focus();
+  }
 
   const openNote = useCallback(async (note: NoteSummary) => {
     if (openingFilename) return;
@@ -157,13 +180,63 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
     setDeleteError("");
     try {
       await invoke("delete_note", { filename: note.filename });
+      const remaining = sortedData.filter((item) => item.filename !== note.filename);
       setNotes((currentNotes) => currentNotes.filter((item) => item.filename !== note.filename));
       onNoteDeleted(note.filename);
       setPendingDelete(null);
+      setSelectedFilename(remaining[0]?.filename ?? null);
     } catch (error) {
       setDeleteError(getErrorMessage(error, "メモを削除できませんでした。"));
     } finally {
       setIsDeleting(false);
+    }
+  }
+
+  async function deleteNoteImmediately(note: NoteSummary) {
+    if (isDeleting) return;
+    setIsDeleting(true);
+    setDeleteError("");
+    try {
+      await invoke("delete_note", { filename: note.filename });
+      const remaining = sortedData.filter((item) => item.filename !== note.filename);
+      setNotes((currentNotes) => currentNotes.filter((item) => item.filename !== note.filename));
+      onNoteDeleted(note.filename);
+      setSelectedFilename(remaining[0]?.filename ?? null);
+    } catch (error) {
+      setDeleteError(getErrorMessage(error, "メモを削除できませんでした。"));
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
+  function handleListKeydown(event: React.KeyboardEvent<HTMLElement>) {
+    if (event.nativeEvent.isComposing || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("button") && target.textContent?.trim() !== selectedFilename) return;
+
+    const selectedIndex = sortedData.findIndex((note) => note.filename === selectedFilename);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (sortedData.length === 0) return;
+      event.preventDefault();
+      const direction = event.key === "ArrowDown" ? 1 : -1;
+      const nextIndex = selectedIndex < 0
+        ? (direction === 1 ? 0 : sortedData.length - 1)
+        : (selectedIndex + direction + sortedData.length) % sortedData.length;
+      focusNote(sortedData[nextIndex].filename);
+      return;
+    }
+
+    const selected = sortedData[selectedIndex];
+    if (!selected) return;
+    if (event.key === "Enter" && target === panelRef.current) {
+      event.preventDefault();
+      void openNote(selected);
+    } else if ((event.key.toLowerCase() === "d" && !event.ctrlKey && !event.metaKey) || event.key === "Delete") {
+      event.preventDefault();
+      requestDelete(selected);
+    } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "d") {
+      event.preventDefault();
+      void deleteNoteImmediately(selected);
     }
   }
 
@@ -172,7 +245,21 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
     : "選択したメモを完全に削除します。この操作は元に戻せません。";
 
   return (
-    <VStack as="section" gap={3}>
+    <VStack
+      as="section"
+      id="note-list-panel"
+      ref={panelRef}
+      tabIndex={-1}
+      gap={3}
+      onKeyDown={handleListKeydown}
+      onFocusCapture={(event) => {
+        const button = (event.target as HTMLElement).closest("button");
+        const filename = button?.textContent?.trim();
+        if (filename && sortedData.some((note) => note.filename === filename)) {
+          setSelectedFilename(filename);
+        }
+      }}
+    >
       <HStack gap={3} vAlign="center" justify="between" wrap="wrap">
         <VStack gap={0.5}>
           <Heading level={2}>保存したメモ</Heading>
@@ -213,6 +300,7 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
 
       {openingFilename && <Text role="status" aria-live="polite">メモを開いています…</Text>}
       {openError && <Text role="alert">{openError}</Text>}
+      {deleteError && !pendingDelete && <Text role="alert">{deleteError}</Text>}
 
       <AlertDialog
         isOpen={pendingDelete !== null}
