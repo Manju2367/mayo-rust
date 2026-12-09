@@ -178,8 +178,10 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted }: NoteListProps) {
       renderCell: (note) => (
         <Button
           label={note.filename}
+          className="note-filename-button"
           variant="ghost"
           tabIndex={-1}
+          width="100%"
           isDisabled={openingFilename !== null}
           isLoading={openingFilename === note.filename}
           onFocus={() => setSelectedFilename(note.filename)}

@@ -92,6 +92,11 @@
   table-layout: fixed;
 }
 
+.note-filename-button {
+  justify-content: flex-start;
+  text-align: left;
+}
+
 .note-list-panel tbody tr[data-selected] {
   background-color: var(--color-accent-muted);
 }

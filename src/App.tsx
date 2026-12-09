@@ -47,6 +47,21 @@ function App() {
   const isDirty = memo !== savedMemo;
 
   useEffect(() => {
+    void invoke<"light" | "dark">("load_theme_mode")
+      .then(setThemeMode)
+      .catch((error: unknown) => console.error("テーマ設定を読み込めませんでした。", error));
+  }, []);
+
+  async function changeThemeMode(mode: "light" | "dark") {
+    setThemeMode(mode);
+    try {
+      await invoke("save_theme_mode", { mode });
+    } catch (error) {
+      console.error("テーマ設定を保存できませんでした。", error);
+    }
+  }
+
+  useEffect(() => {
     isDirtyRef.current = isDirty;
     currentPageRef.current = currentPage;
     isQuitDialogOpenRef.current = isQuitDialogOpen;
@@ -266,12 +281,15 @@ function App() {
         {currentPage === "memo" ? (
           <VStack gap={3}>
             <HStack gap={3} vAlign="center" justify="between">
-              <img className="mayo-logo" src="/icon-bg-512.png" alt="Mayo" />
+              <HStack gap={2} vAlign="center">
+                <img className="mayo-logo" src="/icon-bg-512.png" alt="" />
+                <Text weight="semibold">Mayo</Text>
+              </HStack>
               <Switch
                 label="ダークモード"
                 isLabelHidden
                 value={themeMode === "dark"}
-                onChange={(isDark) => setThemeMode(isDark ? "dark" : "light")}
+                onChange={(isDark) => void changeThemeMode(isDark ? "dark" : "light")}
               />
             </HStack>
             <HStack className="memo-file-heading" gap={2} vAlign="center">

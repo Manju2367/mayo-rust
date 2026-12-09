@@ -1,4 +1,5 @@
 mod notes;
+mod settings;
 
 use tauri::Manager;
 use tauri::menu::{Menu, MenuItem};
@@ -66,7 +67,9 @@ pub fn run() {
             notes::save_note,
             notes::list_notes,
             notes::open_note,
-            notes::delete_note
+            notes::delete_note,
+            settings::load_theme_mode,
+            settings::save_theme_mode
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
