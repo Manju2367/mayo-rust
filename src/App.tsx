@@ -66,7 +66,11 @@ function App() {
 
     void appWindow
       .onFocusChanged(({ payload: focused }) => {
-        if (!focused || isQuitDialogOpenRef.current) return;
+        if (!focused) {
+          void appWindow.hide();
+          return;
+        }
+        if (isQuitDialogOpenRef.current) return;
         if (currentPageRef.current === "memo") {
           memoInput.current?.focus();
         } else {
