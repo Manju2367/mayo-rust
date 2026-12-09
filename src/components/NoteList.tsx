@@ -33,7 +33,6 @@ interface NoteDocument {
 interface NoteListProps {
   onOpenNote: (note: NoteDocument) => void;
   onCreateNew: () => void;
-  onBack: () => void;
   onNoteDeleted: (filename: string) => void;
 }
 
@@ -53,7 +52,7 @@ function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
 
-function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListProps) {
+function NoteList({ onOpenNote, onCreateNew, onNoteDeleted }: NoteListProps) {
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -328,10 +327,6 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
           <Heading level={2}>保存したメモ</Heading>
           <Text color="secondary">{notes.length.toLocaleString("ja-JP")} 件</Text>
         </VStack>
-        <HStack gap={2} wrap="wrap">
-          <Button label="新規メモ" variant="primary" tabIndex={-1} onClick={onCreateNew} />
-          <Button label="メモへ戻る" variant="secondary" tabIndex={-1} onClick={onBack} />
-        </HStack>
       </HStack>
 
       {isLoading ? (

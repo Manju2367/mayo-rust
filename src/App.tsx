@@ -6,7 +6,10 @@ import { Card } from "@astryxdesign/core/Card";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
+import { Switch } from "@astryxdesign/core/Switch";
+import { Theme } from "@astryxdesign/core/theme";
 import { VStack } from "@astryxdesign/core/VStack";
+import { mayoTheme } from "./themes/mayo.js";
 import type { PendingAction } from "./components/AppDialogs";
 import "./App.css";
 
@@ -24,6 +27,7 @@ function App() {
   const [filename, setFilename] = useState<string | null>(null);
   const [, setSaveStatus] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [themeMode, setThemeMode] = useState<"light" | "dark">("light");
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [isQuitDialogOpen, setIsQuitDialogOpen] = useState(false);
@@ -247,6 +251,7 @@ function App() {
   }
 
   return (
+    <Theme theme={mayoTheme} mode={themeMode}>
     <VStack
       as="main"
       className="app-shell"
@@ -260,8 +265,14 @@ function App() {
       <Card width="100%" maxWidth="48rem">
         {currentPage === "memo" ? (
           <VStack gap={3}>
-            <HStack gap={3} vAlign="center">
+            <HStack gap={3} vAlign="center" justify="between">
               <img className="mayo-logo" src="/icon-bg-512.png" alt="Mayo" />
+              <Switch
+                label="ダークモード"
+                isLabelHidden
+                value={themeMode === "dark"}
+                onChange={(isDark) => setThemeMode(isDark ? "dark" : "light")}
+              />
             </HStack>
             <HStack className="memo-file-heading" gap={2} vAlign="center">
               <Text>{filename ?? "新規メモ"}</Text>
@@ -296,19 +307,32 @@ function App() {
               hasSpellCheck={false}
             />
 
-            <HStack justify="end"><Text color="secondary">{memo.length.toLocaleString("ja-JP")} 文字</Text></HStack>
           </VStack>
         ) : (
           <Suspense fallback={<Text role="status">メモ一覧を読み込んでいます…</Text>}>
             <NoteList
               onOpenNote={requestOpenNote}
               onCreateNew={requestNewMemo}
-              onBack={() => setCurrentPage("memo")}
               onNoteDeleted={handleNoteDeleted}
             />
           </Suspense>
         )}
+        <HStack className="app-footer" justify="between" vAlign="center" wrap="wrap">
+          <Text color="secondary">
+            {currentPage === "memo" ? (
+              <> <kbd>Ctrl+S</kbd> 保存　|　<kbd>Ctrl+N</kbd> 新規 </>
+            ) : (
+              <><kbd>↑</kbd><kbd>↓</kbd> 選択　|　<kbd>Enter</kbd> 開く　|　<kbd>D</kbd> 削除　|　<kbd>Ctrl+Shift+D</kbd> 即時削除</>
+            )}
+          </Text>
+          {currentPage === "memo" && <Text color="secondary">{memo.length.toLocaleString("ja-JP")} 文字</Text>}
+        </HStack>
       </Card>
+      <Text className="page-shortcuts" color="secondary">
+        {currentPage === "memo"
+          ? <><kbd>Esc</kbd> 閉じる　|　<kbd>Ctrl+L</kbd> メモ一覧</>
+          : <><kbd>Esc</kbd> | <kbd>Ctrl+L</kbd> 戻る</>}
+      </Text>
 
       {(pendingAction !== null || isQuitDialogOpen) && (
         <Suspense fallback={null}>
@@ -326,6 +350,7 @@ function App() {
         </Suspense>
       )}
     </VStack>
+    </Theme>
   );
 }
 

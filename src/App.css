@@ -23,10 +23,64 @@
 }
 
 .note-list-panel {
-  max-height: 100vh;
+  max-height: 65vh;
   overflow-y: auto;
   min-width: 0;
   overflow-x: hidden;
+}
+
+.app-footer {
+  border-top: 1px solid var(--color-border);
+  padding-block-start: var(--spacing-2);
+}
+
+.page-shortcuts {
+  text-align: center;
+}
+
+.note-list-panel,
+.app-shell textarea {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-emphasized) var(--color-background-muted);
+}
+
+.note-list-panel::-webkit-scrollbar,
+.app-shell textarea::-webkit-scrollbar {
+  width: var(--spacing-1);
+}
+
+.note-list-panel::-webkit-scrollbar-track,
+.app-shell textarea::-webkit-scrollbar-track {
+  background: var(--color-background-muted);
+}
+
+.note-list-panel::-webkit-scrollbar-thumb,
+.app-shell textarea::-webkit-scrollbar-thumb {
+  border-radius: var(--radius-full);
+  background: var(--color-border-emphasized);
+}
+
+.app-shell:focus,
+.note-list-panel:focus {
+  outline: none;
+}
+
+.app-footer kbd,
+.page-shortcuts kbd {
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-sm);
+  padding-inline: var(--spacing-1);
+  background-color: var(--color-background-card);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+.page-shortcuts {
+  padding: var(--spacing-2) var(--spacing-3);
+  border-radius: var(--radius-md);
+  background-color: color-mix(in srgb, var(--color-background-card) 82%, transparent);
 }
 
 .note-list-table {
