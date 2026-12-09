@@ -1,6 +1,25 @@
+@font-face {
+  font-family: "M PLUS 2";
+  src: url("/MPLUS2-Medium.otf") format("opentype");
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+
 .app-shell {
   margin-inline: auto;
   background-color: color-mix(in srgb, var(--color-background-body) 48%, transparent);
+}
+
+.mayo-logo {
+  width: var(--size-element-lg);
+  height: var(--size-element-lg);
+  object-fit: contain;
+}
+
+.memo-file-heading {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .note-list-panel {

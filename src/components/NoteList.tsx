@@ -300,6 +300,7 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
       ref={panelRef}
       tabIndex={-1}
       className="note-list-panel"
+      padding={4}
       gap={3}
       onKeyDownCapture={(event) => {
         if (event.key !== "Tab" || pendingDelete !== null) return;

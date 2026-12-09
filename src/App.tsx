@@ -2,9 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Badge } from "@astryxdesign/core/Badge";
-import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
-import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
@@ -24,7 +22,7 @@ function App() {
   const [memo, setMemo] = useState("");
   const [savedMemo, setSavedMemo] = useState("");
   const [filename, setFilename] = useState<string | null>(null);
-  const [saveStatus, setSaveStatus] = useState("");
+  const [, setSaveStatus] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
@@ -262,23 +260,14 @@ function App() {
       <Card width="100%" maxWidth="48rem">
         {currentPage === "memo" ? (
           <VStack gap={3}>
-            <HStack gap={3} vAlign="center" justify="between" wrap="wrap">
-              <VStack gap={0.5}>
-                <Heading level={1}>クイックメモ</Heading>
-                <Text color="secondary">思いついたことを、すぐ書き留める。</Text>
-                {filename && <Text color="secondary">{filename}</Text>}
-              </VStack>
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                {isDirty && <Badge label="未保存" variant="warning" />}
-                <Button label="新規メモ" variant="secondary" onClick={requestNewMemo} />
-                <Button label="メモ一覧" variant="secondary" onClick={() => setCurrentPage("list")} />
-                <Button
-                  label="保存"
-                  variant="primary"
-                  isLoading={isSaving}
-                  onClick={saveMemo}
-                />
-              </HStack>
+            <HStack gap={3} vAlign="center">
+              <img className="mayo-logo" src="/icon-bg-512.png" alt="Mayo" />
+            </HStack>
+            <HStack className="memo-file-heading" gap={2} vAlign="center">
+              <Text>{filename ?? "新規メモ"}</Text>
+              {isDirty
+                ? <Badge label="＊ 未保存" variant="warning" />
+                : filename && <Badge label="✓ 保存済み" variant="success" />}
             </HStack>
 
             <TextArea
@@ -307,12 +296,7 @@ function App() {
               hasSpellCheck={false}
             />
 
-            <HStack gap={2} vAlign="center" justify="between" wrap="wrap">
-              <Text color="secondary" role="status" aria-live="polite">
-                {saveStatus || (isDirty ? "未保存の変更があります" : "すぐに書き始められます")}
-              </Text>
-              <Text color="secondary">{memo.length.toLocaleString("ja-JP")} 文字</Text>
-            </HStack>
+            <HStack justify="end"><Text color="secondary">{memo.length.toLocaleString("ja-JP")} 文字</Text></HStack>
           </VStack>
         ) : (
           <Suspense fallback={<Text role="status">メモ一覧を読み込んでいます…</Text>}>
