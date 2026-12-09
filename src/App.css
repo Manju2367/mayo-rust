@@ -17,6 +17,22 @@
   object-fit: contain;
 }
 
+.theme-toggle {
+  display: grid;
+  width: var(--size-element-md);
+  height: var(--size-element-md);
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element);
+  background-color: var(--color-background-card);
+  cursor: pointer;
+}
+
+.theme-toggle img {
+  width: 1.25em;
+  height: 1.25em;
+}
+
 .memo-file-heading {
   min-width: 0;
   overflow-wrap: anywhere;

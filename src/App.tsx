@@ -2,14 +2,16 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
-import { Switch } from "@astryxdesign/core/Switch";
 import { Theme } from "@astryxdesign/core/theme";
 import { VStack } from "@astryxdesign/core/VStack";
 import { mayoTheme } from "./themes/mayo.js";
+import lightIcon from "./assets/light.svg";
+import darkIcon from "./assets/dark.svg";
 import NoteListLoading from "./components/NoteListLoading";
 import type { PendingAction } from "./components/AppDialogs";
 import "./App.css";
@@ -286,11 +288,13 @@ function App() {
                 <img className="mayo-logo" src="/icon-bg-512.png" alt="" />
                 <Text weight="semibold">Mayo</Text>
               </HStack>
-              <Switch
-                label="ダークモード"
-                isLabelHidden
-                value={themeMode === "dark"}
-                onChange={(isDark) => void changeThemeMode(isDark ? "dark" : "light")}
+              <Button
+                className="theme-toggle"
+                label={themeMode === "light" ? "ダークモードに切り替え" : "ライトモードに切り替え"}
+                isIconOnly
+                icon={<img src={themeMode === "light" ? lightIcon : darkIcon} alt="" />}
+                variant="secondary"
+                onClick={() => void changeThemeMode(themeMode === "light" ? "dark" : "light")}
               />
             </HStack>
             <HStack className="memo-file-heading" gap={2} vAlign="center">
