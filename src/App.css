@@ -1,3 +1,4 @@
 .app-shell {
   margin-inline: auto;
+  background-color: color-mix(in srgb, var(--color-background-body) 48%, transparent);
 }

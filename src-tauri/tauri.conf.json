@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "mayo-rust",
+  "productName": "Mayo",
   "version": "0.1.0",
   "identifier": "com.outlook.neco2367.mayo-rust",
   "build": {
@@ -12,9 +12,18 @@
   "app": {
     "windows": [
       {
-        "title": "mayo-rust",
-        "width": 800,
-        "height": 600
+        "title": "Mayo",
+        "width": 960,
+        "height": 640,
+        "fullscreen": true,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false,
+        "visible": true
       }
     ],
     "security": {
