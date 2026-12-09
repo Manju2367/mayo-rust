@@ -1,9 +1,9 @@
 mod notes;
 mod settings;
 
-use tauri::Manager;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -43,7 +43,9 @@ pub fn run() {
                 .on_menu_event(|app, event| {
                     if event.id() == "quit" {
                         if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.close();
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                            let _ = window.emit("tray-quit-request", ());
                         }
                     }
                 })
@@ -69,8 +71,14 @@ pub fn run() {
             notes::open_note,
             notes::delete_note,
             settings::load_theme_mode,
-            settings::save_theme_mode
+            settings::save_theme_mode,
+            exit_app
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[tauri::command]
+fn exit_app(app: tauri::AppHandle) {
+    app.exit(0);
 }

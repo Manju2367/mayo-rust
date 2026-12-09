@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -41,6 +42,7 @@ function App() {
   const isQuitDialogOpenRef = useRef(false);
   const isDialogOpenRef = useRef(false);
   const allowQuitRef = useRef(false);
+  const trayQuitRef = useRef(false);
   const shortcutActionsRef = useRef({
     save: () => {},
     create: () => {},
@@ -83,6 +85,25 @@ function App() {
     let disposed = false;
     let unlistenFocus: (() => void) | undefined;
     let unlistenClose: (() => void) | undefined;
+    let unlistenTrayQuit: (() => void) | undefined;
+
+    void listen("tray-quit-request", () => {
+      trayQuitRef.current = true;
+      void appWindow.show();
+      void appWindow.setFocus();
+      if (isDirtyRef.current) {
+        setQuitError("");
+        setIsQuitDialogOpen(true);
+      } else {
+        void invoke("exit_app").catch((error: unknown) => {
+          setQuitError(error instanceof Error ? error.message : "アプリを終了できませんでした。");
+          setIsQuitDialogOpen(true);
+        });
+      }
+    }).then((stopListening) => {
+      if (disposed) stopListening();
+      else unlistenTrayQuit = stopListening;
+    });
 
     void appWindow
       .onFocusChanged(({ payload: focused }) => {
@@ -118,6 +139,7 @@ function App() {
       disposed = true;
       unlistenFocus?.();
       unlistenClose?.();
+      unlistenTrayQuit?.();
     };
   }, []);
 
@@ -254,6 +276,14 @@ function App() {
   }
 
   async function closeApp() {
+    if (trayQuitRef.current) {
+      try {
+        await invoke("exit_app");
+      } catch (error) {
+        setQuitError(error instanceof Error ? error.message : "アプリを終了できませんでした。");
+      }
+      return;
+    }
     allowQuitRef.current = true;
     try {
       await getCurrentWindow().close();
@@ -264,6 +294,7 @@ function App() {
   }
 
   function cancelQuit() {
+    trayQuitRef.current = false;
     setIsQuitDialogOpen(false);
     setQuitError("");
   }
