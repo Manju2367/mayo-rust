@@ -28,6 +28,9 @@ pub fn run() {
         )
         .setup(|app| {
             app.global_shortcut().register("CommandOrControl+Alt+M")?;
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_fullscreen(true)?;
+            }
 
             let quit = MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&quit])?;
@@ -63,8 +66,7 @@ pub fn run() {
             notes::save_note,
             notes::list_notes,
             notes::open_note,
-            notes::delete_note,
-            notes::import_legacy_notes
+            notes::delete_note
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

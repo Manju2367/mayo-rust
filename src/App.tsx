@@ -15,14 +15,6 @@ import "./App.css";
 const AppDialogs = lazy(() => import("./components/AppDialogs"));
 const NoteList = lazy(() => import("./components/NoteList"));
 
-interface LegacyImportResult {
-  sourceFound: boolean;
-  imported: number;
-  skipped: number;
-  failed: number;
-  errors: string[];
-}
-
 interface NoteDocument {
   filename: string;
   content: string;
@@ -33,9 +25,7 @@ function App() {
   const [savedMemo, setSavedMemo] = useState("");
   const [filename, setFilename] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState("");
-  const [importStatus, setImportStatus] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const [isImporting, setIsImporting] = useState(false);
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [isQuitDialogOpen, setIsQuitDialogOpen] = useState(false);
@@ -44,6 +34,7 @@ function App() {
   const isDirtyRef = useRef(false);
   const currentPageRef = useRef(currentPage);
   const isQuitDialogOpenRef = useRef(false);
+  const isDialogOpenRef = useRef(false);
   const allowQuitRef = useRef(false);
   const shortcutActionsRef = useRef({
     save: () => {},
@@ -57,7 +48,8 @@ function App() {
     isDirtyRef.current = isDirty;
     currentPageRef.current = currentPage;
     isQuitDialogOpenRef.current = isQuitDialogOpen;
-  }, [currentPage, isDirty, isQuitDialogOpen]);
+    isDialogOpenRef.current = isQuitDialogOpen || pendingAction !== null;
+  }, [currentPage, isDirty, isQuitDialogOpen, pendingAction]);
 
   useEffect(() => {
     if (currentPage === "memo" && !isQuitDialogOpen) memoInput.current?.focus();
@@ -121,7 +113,7 @@ function App() {
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
-      if (event.isComposing || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      if (event.isComposing || isDialogOpenRef.current) return;
       const key = event.key.toLowerCase();
       const hasModifier = event.ctrlKey || event.metaKey;
       if (hasModifier && !event.altKey && !event.shiftKey && key === "s") {
@@ -133,13 +125,11 @@ function App() {
       } else if (hasModifier && !event.altKey && !event.shiftKey && key === "l") {
         event.preventDefault();
         shortcutActionsRef.current.toggleList();
-      } else if (event.key === "Escape" && !hasModifier && !event.altKey && !event.shiftKey) {
-        shortcutActionsRef.current.escape();
       }
     }
 
-    window.addEventListener("keydown", handleShortcut);
-    return () => window.removeEventListener("keydown", handleShortcut);
+    window.addEventListener("keydown", handleShortcut, true);
+    return () => window.removeEventListener("keydown", handleShortcut, true);
   }, []);
 
   /** 入力中の内容をRustコマンドへ渡して保存します。 */
@@ -165,29 +155,6 @@ function App() {
       return false;
     } finally {
       setIsSaving(false);
-    }
-  }
-
-  /** 旧Mayoの標準保存先から未取り込みのメモを複製します。 */
-  async function importLegacyNotes() {
-    if (isImporting) return;
-
-    setIsImporting(true);
-    setImportStatus("旧Mayoのメモを確認しています…");
-    try {
-      const result = await invoke<LegacyImportResult>("import_legacy_notes");
-      if (!result.sourceFound) {
-        setImportStatus("旧Mayoの保存フォルダー（%APPDATA%\\Mayo\\notes）が見つかりませんでした。");
-        return;
-      }
-
-      const summary = `${result.imported}件を取り込み、重複 ${result.skipped}件をスキップしました。`;
-      const failures = result.failed > 0 ? ` 失敗 ${result.failed}件。${result.errors.slice(0, 3).join(" ")}` : "";
-      setImportStatus(`${summary}${failures}`);
-    } catch (error) {
-      setImportStatus(error instanceof Error ? error.message : "旧Mayoのメモを取り込めませんでした。");
-    } finally {
-      setIsImporting(false);
     }
   }
 
@@ -295,12 +262,6 @@ function App() {
               </VStack>
               <HStack gap={2} vAlign="center" wrap="wrap">
                 {isDirty && <Badge label="未保存" variant="warning" />}
-                <Button
-                  label="旧版メモを取り込む"
-                  variant="secondary"
-                  isLoading={isImporting}
-                  onClick={importLegacyNotes}
-                />
                 <Button label="新規メモ" variant="secondary" onClick={requestNewMemo} />
                 <Button label="メモ一覧" variant="secondary" onClick={() => setCurrentPage("list")} />
                 <Button
@@ -323,6 +284,24 @@ function App() {
                 setMemo(value);
                 setSaveStatus("");
               }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+                  event.preventDefault();
+                  void getCurrentWindow().hide().catch((error: unknown) => {
+                    setSaveStatus(error instanceof Error ? error.message : "ウィンドウを隠せませんでした。");
+                  });
+                  return;
+                }
+                if (event.key !== "Tab") return;
+                event.preventDefault();
+                const input = memoInput.current;
+                if (!input) return;
+                const start = input.selectionStart;
+                const end = input.selectionEnd;
+                const nextValue = `${memo.slice(0, start)}\t${memo.slice(end)}`;
+                setMemo(nextValue);
+                requestAnimationFrame(() => input.setSelectionRange(start + 1, start + 1));
+              }}
               placeholder="ここにメモを書き留めます…"
               hasSpellCheck={false}
             />
@@ -333,7 +312,6 @@ function App() {
               </Text>
               <Text color="secondary">{memo.length.toLocaleString("ja-JP")} 文字</Text>
             </HStack>
-            {importStatus && <Text color="secondary" role="status" aria-live="polite">{importStatus}</Text>}
           </VStack>
         ) : (
           <Suspense fallback={<Text role="status">メモ一覧を読み込んでいます…</Text>}>

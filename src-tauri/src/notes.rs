@@ -1,6 +1,5 @@
 use serde::Serialize;
-use std::fs::{self, OpenOptions};
-use std::io::{self, ErrorKind};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
@@ -17,16 +16,6 @@ pub struct NoteSummary {
 pub struct NoteDocument {
     filename: String,
     content: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LegacyImportResult {
-    source_found: bool,
-    imported: usize,
-    skipped: usize,
-    failed: usize,
-    errors: Vec<String>,
 }
 
 /// アプリデータ領域からビルド種別に応じたメモ保存先を作成して返します。
@@ -220,101 +209,4 @@ pub fn delete_note(app: AppHandle, filename: String) -> Result<(), String> {
     validate_filename(&filename)?;
     let path = notes_directory(&app)?.join(filename);
     fs::remove_file(path).map_err(|error| format!("メモを削除できませんでした: {error}"))
-}
-
-#[tauri::command]
-/// `%APPDATA%/Mayo/notes` の `.txt` を上書きせずアプリへ取り込みます。
-pub fn import_legacy_notes(app: AppHandle) -> Result<LegacyImportResult, String> {
-    let Some(app_data) = std::env::var_os("APPDATA").map(PathBuf::from) else {
-        return Err("旧Mayoの保存先を確認できませんでした。".to_owned());
-    };
-    let source_directory = app_data.join("Mayo").join("notes");
-    if !source_directory.is_dir() {
-        return Ok(LegacyImportResult {
-            source_found: false,
-            imported: 0,
-            skipped: 0,
-            failed: 0,
-            errors: Vec::new(),
-        });
-    }
-
-    let destination_directory = notes_directory(&app)?;
-    let entries = fs::read_dir(&source_directory)
-        .map_err(|error| format!("旧Mayoのメモ一覧を読み込めませんでした: {error}"))?;
-    let mut result = LegacyImportResult {
-        source_found: true,
-        imported: 0,
-        skipped: 0,
-        failed: 0,
-        errors: Vec::new(),
-    };
-
-    for entry in entries {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(error) => {
-                result.failed += 1;
-                result.errors.push(format!("一覧項目: {error}"));
-                continue;
-            }
-        };
-        let file_type = match entry.file_type() {
-            Ok(file_type) => file_type,
-            Err(error) => {
-                result.failed += 1;
-                result.errors.push(format!("項目情報: {error}"));
-                continue;
-            }
-        };
-        if !file_type.is_file() {
-            continue;
-        }
-
-        let filename = entry.file_name();
-        let Some(filename_text) = filename.to_str() else {
-            result.failed += 1;
-            result
-                .errors
-                .push("ファイル名を読み取れないメモがあります。".to_owned());
-            continue;
-        };
-        if !filename_text.to_ascii_lowercase().ends_with(".txt") {
-            continue;
-        }
-
-        let destination = destination_directory.join(filename_text);
-        let mut target = match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&destination)
-        {
-            Ok(target) => target,
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                result.skipped += 1;
-                continue;
-            }
-            Err(error) => {
-                result.failed += 1;
-                result.errors.push(format!("{filename_text}: {error}"));
-                continue;
-            }
-        };
-
-        let copy_result = (|| {
-            let mut source = fs::File::open(entry.path())?;
-            io::copy(&mut source, &mut target).map(|_| ())
-        })();
-        match copy_result {
-            Ok(()) => result.imported += 1,
-            Err(error) => {
-                drop(target);
-                let _ = fs::remove_file(&destination);
-                result.failed += 1;
-                result.errors.push(format!("{filename_text}: {error}"));
-            }
-        }
-    }
-
-    Ok(result)
 }

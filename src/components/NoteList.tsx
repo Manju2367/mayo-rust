@@ -86,9 +86,46 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
   }, [panelRef]);
 
   useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const allowedHeaders = Array.from(panel.querySelectorAll<HTMLElement>("thead button, thead [tabindex]"));
+    const allFocusable = Array.from(panel.querySelectorAll<HTMLElement>(
+      "button, a[href], input, select, textarea, [tabindex]",
+    ));
+    for (const element of allFocusable) {
+      element.tabIndex = allowedHeaders.includes(element) ? 0 : -1;
+    }
+  }, [isLoading, notes, loadError]);
+
+  useEffect(() => {
+    if (pendingDelete === null) return;
+    const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]');
+    const buttons = Array.from(dialog?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+    if (buttons.length === 0) return;
+
+    buttons[0].focus();
+    function trapDialogTab(event: KeyboardEvent) {
+      if (event.key !== "Tab") return;
+      const activeIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const direction = event.shiftKey ? -1 : 1;
+      const nextIndex = activeIndex < 0
+        ? (direction === 1 ? 0 : buttons.length - 1)
+        : (activeIndex + direction + buttons.length) % buttons.length;
+      event.preventDefault();
+      buttons[nextIndex].focus();
+    }
+    document.addEventListener("keydown", trapDialogTab, true);
+    return () => document.removeEventListener("keydown", trapDialogTab, true);
+  }, [pendingDelete]);
+
+  useEffect(() => {
     if (!selectedFilename) {
       panelRef.current?.focus();
-      return;
+    }
+    const rows = Array.from(panelRef.current?.querySelectorAll("tbody tr") ?? []);
+    for (const row of rows) {
+      const filename = Array.from(row.querySelectorAll("button"))[0]?.textContent?.trim();
+      row.toggleAttribute("data-selected", filename === selectedFilename);
     }
     const button = Array.from(panelRef.current?.querySelectorAll("button") ?? [])
       .find((item) => item.textContent?.trim() === selectedFilename);
@@ -143,8 +180,10 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
         <Button
           label={note.filename}
           variant="ghost"
+          tabIndex={-1}
           isDisabled={openingFilename !== null}
           isLoading={openingFilename === note.filename}
+          onFocus={() => setSelectedFilename(note.filename)}
           onClick={() => void openNote(note)}
         />
       ),
@@ -154,7 +193,16 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
       header: "更新日時",
       width: proportional(1, { minWidth: 180 }),
       sortable: true,
-      renderCell: (note) => <Text>{formatUpdatedAt(note.updatedAt)}</Text>,
+      renderCell: (note) => (
+        <Button
+          label={formatUpdatedAt(note.updatedAt)}
+          variant="ghost"
+          tabIndex={0}
+          isDisabled={openingFilename !== null}
+          onFocus={() => setSelectedFilename(note.filename)}
+          onClick={() => void openNote(note)}
+        />
+      ),
     },
     {
       key: "actions",
@@ -165,6 +213,7 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
           label="削除"
           variant="destructive"
           size="sm"
+          tabIndex={-1}
           isDisabled={isDeleting}
           onClick={() => requestDelete(note)}
         />
@@ -210,9 +259,14 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
   }
 
   function handleListKeydown(event: React.KeyboardEvent<HTMLElement>) {
-    if (event.nativeEvent.isComposing || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+    if (event.nativeEvent.isComposing || pendingDelete !== null) return;
+    if (event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      onBack();
+      return;
+    }
     const target = event.target as HTMLElement;
-    if (target.closest("button") && target.textContent?.trim() !== selectedFilename) return;
+    const rowButton = target.closest("button");
 
     const selectedIndex = sortedData.findIndex((note) => note.filename === selectedFilename);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -228,7 +282,7 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
 
     const selected = sortedData[selectedIndex];
     if (!selected) return;
-    if (event.key === "Enter" && target === panelRef.current) {
+    if (event.key === "Enter" && rowButton?.closest("tbody")) {
       event.preventDefault();
       void openNote(selected);
     } else if ((event.key.toLowerCase() === "d" && !event.ctrlKey && !event.metaKey) || event.key === "Delete") {
@@ -250,7 +304,20 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
       id="note-list-panel"
       ref={panelRef}
       tabIndex={-1}
+      className="note-list-panel"
       gap={3}
+      onKeyDownCapture={(event) => {
+        if (event.key !== "Tab" || pendingDelete !== null) return;
+        const headers = Array.from(panelRef.current?.querySelectorAll<HTMLElement>("thead button, thead [tabindex]") ?? []);
+        if (headers.length === 0) return;
+        event.preventDefault();
+        const currentIndex = headers.indexOf(document.activeElement as HTMLElement);
+        const direction = event.shiftKey ? -1 : 1;
+        const nextIndex = currentIndex < 0
+          ? (direction === 1 ? 0 : headers.length - 1)
+          : (currentIndex + direction + headers.length) % headers.length;
+        headers[nextIndex].focus();
+      }}
       onKeyDown={handleListKeydown}
       onFocusCapture={(event) => {
         const button = (event.target as HTMLElement).closest("button");
@@ -266,8 +333,8 @@ function NoteList({ onOpenNote, onCreateNew, onBack, onNoteDeleted }: NoteListPr
           <Text color="secondary">{notes.length.toLocaleString("ja-JP")} 件</Text>
         </VStack>
         <HStack gap={2} wrap="wrap">
-          <Button label="新規メモ" variant="primary" onClick={onCreateNew} />
-          <Button label="メモへ戻る" variant="secondary" onClick={onBack} />
+          <Button label="新規メモ" variant="primary" tabIndex={-1} onClick={onCreateNew} />
+          <Button label="メモへ戻る" variant="secondary" tabIndex={-1} onClick={onBack} />
         </HStack>
       </HStack>
 
