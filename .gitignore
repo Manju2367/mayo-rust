@@ -27,3 +27,4 @@ dist-ssr
 agents.md
 gemini.md
 TODO.md
+src-tauri/.tauri/

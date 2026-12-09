@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -19,6 +20,7 @@ import "./App.css";
 
 const AppDialogs = lazy(() => import("./components/AppDialogs"));
 const NoteList = lazy(() => import("./components/NoteList"));
+const UpdateDialog = lazy(() => import("./components/UpdateDialog"));
 
 interface NoteDocument {
   filename: string;
@@ -36,6 +38,12 @@ function App() {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [isQuitDialogOpen, setIsQuitDialogOpen] = useState(false);
   const [quitError, setQuitError] = useState("");
+  const [availableUpdate, setAvailableUpdate] = useState<Update | null>(null);
+  const [isDebugUpdate, setIsDebugUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+  const [isUpdateDownloading, setIsUpdateDownloading] = useState(false);
+  const [isUpdateReady, setIsUpdateReady] = useState(false);
+  const [updateError, setUpdateError] = useState("");
   const memoInput = useRef<HTMLTextAreaElement>(null);
   const isDirtyRef = useRef(false);
   const currentPageRef = useRef(currentPage);
@@ -43,6 +51,7 @@ function App() {
   const isDialogOpenRef = useRef(false);
   const allowQuitRef = useRef(false);
   const trayQuitRef = useRef(false);
+  const installUpdateAfterQuitRef = useRef(false);
   const shortcutActionsRef = useRef({
     save: () => {},
     create: () => {},
@@ -55,6 +64,61 @@ function App() {
     void invoke<"light" | "dark">("load_theme_mode")
       .then(setThemeMode)
       .catch((error: unknown) => console.error("テーマ設定を読み込めませんでした。", error));
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+
+    let disposed = false;
+    let updateToClose: Update | null = null;
+    void (async () => {
+      const debugUpdateRequested = await invoke<boolean>("debug_update_requested");
+      if (disposed) return;
+      if (debugUpdateRequested) {
+        setIsDebugUpdate(true);
+        setUpdateProgress(100);
+        setIsUpdateReady(true);
+        return;
+      }
+      if (import.meta.env.DEV) return;
+
+      const update = await check();
+      if (disposed) {
+        await update?.close();
+        return;
+      }
+      if (!update) return;
+      updateToClose = update;
+      setAvailableUpdate(update);
+      setIsUpdateDownloading(true);
+      let totalBytes: number | undefined;
+      let downloadedBytes = 0;
+      await update.download((event) => {
+        if (event.event === "Started") {
+          totalBytes = event.data.contentLength;
+          setUpdateProgress(totalBytes ? 0 : null);
+        } else if (event.event === "Progress") {
+          downloadedBytes += event.data.chunkLength;
+          setUpdateProgress(totalBytes ? Math.min(100, Math.round(downloadedBytes / totalBytes * 100)) : null);
+        } else if (event.event === "Finished") {
+          setUpdateProgress(100);
+        }
+      });
+      if (!disposed) {
+        setIsUpdateDownloading(false);
+        setIsUpdateReady(true);
+      }
+    })().catch((error: unknown) => {
+      if (!disposed) {
+        setIsUpdateDownloading(false);
+        setUpdateError(error instanceof Error ? error.message : "アップデートを確認できませんでした。");
+      }
+    });
+
+    return () => {
+      disposed = true;
+      if (updateToClose && !isUpdateReady) void updateToClose.close();
+    };
   }, []);
 
   async function changeThemeMode(mode: "light" | "dark") {
@@ -70,8 +134,8 @@ function App() {
     isDirtyRef.current = isDirty;
     currentPageRef.current = currentPage;
     isQuitDialogOpenRef.current = isQuitDialogOpen;
-    isDialogOpenRef.current = isQuitDialogOpen || pendingAction !== null;
-  }, [currentPage, isDirty, isQuitDialogOpen, pendingAction]);
+    isDialogOpenRef.current = isQuitDialogOpen || pendingAction !== null || availableUpdate !== null || isDebugUpdate || Boolean(updateError);
+  }, [availableUpdate, currentPage, isDirty, isDebugUpdate, isQuitDialogOpen, pendingAction, updateError]);
 
   useEffect(() => {
     if (currentPage === "memo" && !isQuitDialogOpen) memoInput.current?.focus();
@@ -276,6 +340,17 @@ function App() {
   }
 
   async function closeApp() {
+    if (installUpdateAfterQuitRef.current && availableUpdate) {
+      try {
+        await availableUpdate.install();
+      } catch (error) {
+        installUpdateAfterQuitRef.current = false;
+        const message = error instanceof Error ? error.message : "アップデートを適用できませんでした。";
+        setQuitError(message);
+        setUpdateError(message);
+      }
+      return;
+    }
     if (trayQuitRef.current) {
       try {
         await invoke("exit_app");
@@ -294,9 +369,36 @@ function App() {
   }
 
   function cancelQuit() {
+    installUpdateAfterQuitRef.current = false;
     trayQuitRef.current = false;
     setIsQuitDialogOpen(false);
     setQuitError("");
+  }
+
+  async function installUpdate() {
+    if (isDebugUpdate) {
+      await deferUpdate();
+      return;
+    }
+    if (!availableUpdate) return;
+    setUpdateError("");
+    if (isDirty) {
+      installUpdateAfterQuitRef.current = true;
+      setQuitError("");
+      setIsQuitDialogOpen(true);
+      return;
+    }
+    installUpdateAfterQuitRef.current = true;
+    await closeApp();
+  }
+
+  async function deferUpdate() {
+    const update = availableUpdate;
+    setAvailableUpdate(null);
+    setIsDebugUpdate(false);
+    setIsUpdateReady(false);
+    setUpdateError("");
+    if (update) await update.close();
   }
 
   return (
@@ -400,6 +502,20 @@ function App() {
             onSaveAndQuit={saveAndQuit}
             onDiscardAndQuit={discardAndQuit}
             onCancelQuit={cancelQuit}
+          />
+        </Suspense>
+      )}
+      {(availableUpdate !== null || isDebugUpdate || updateError !== "") && (
+        <Suspense fallback={null}>
+          <UpdateDialog
+            isOpen={!isQuitDialogOpen && (availableUpdate !== null || isDebugUpdate || updateError !== "")}
+            version={isDebugUpdate ? "0.1.1（デバッグ表示）" : availableUpdate?.version ?? ""}
+            isDownloading={isUpdateDownloading}
+            progress={updateProgress}
+            isReady={isUpdateReady}
+            error={updateError}
+            onInstall={() => void installUpdate()}
+            onLater={() => void deferUpdate()}
           />
         </Suspense>
       )}

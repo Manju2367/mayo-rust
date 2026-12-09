@@ -10,6 +10,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -72,10 +73,17 @@ pub fn run() {
             notes::delete_note,
             settings::load_theme_mode,
             settings::save_theme_mode,
+            debug_update_requested,
             exit_app
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// 起動引数に `--debug-update` が含まれているかを返します。
+#[tauri::command]
+fn debug_update_requested() -> bool {
+    std::env::args_os().any(|argument| argument == "--debug-update")
 }
 
 #[tauri::command]

@@ -32,10 +32,22 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhGQTgyQTY2MjBCRDZERUQKUldUdGJiMGdaaXFvajhKcFA0YmNFMXlwV2dsMFNXVStncExYU2MvRDRVME9xd0xZWFhISUthRTAK",
+      "endpoints": [
+        "https://github.com/Manju2367/mayo-rust/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }
