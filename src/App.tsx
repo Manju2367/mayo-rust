@@ -385,6 +385,7 @@ function App() {
 
   function handleNoteDeleted(deletedFilename: string) {
     if (filename !== deletedFilename) return;
+    setMemo("");
     setFilename(null);
     setSavedMemo("");
     setSaveStatus("保存したメモを削除しました。必要なら保存し直せます。");
