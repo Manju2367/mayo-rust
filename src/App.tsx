@@ -7,6 +7,7 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { HStack } from "@astryxdesign/core/HStack";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Theme } from "@astryxdesign/core/theme";
@@ -20,7 +21,6 @@ import "./App.css";
 
 const AppDialogs = lazy(() => import("./components/AppDialogs"));
 const NoteList = lazy(() => import("./components/NoteList"));
-const UpdateDialog = lazy(() => import("./components/UpdateDialog"));
 
 interface NoteDocument {
   filename: string;
@@ -71,13 +71,25 @@ function App() {
 
     let disposed = false;
     let updateToClose: Update | null = null;
+    let debugProgressTimer: number | undefined;
     void (async () => {
       const debugUpdateRequested = await invoke<boolean>("debug_update_requested");
       if (disposed) return;
       if (debugUpdateRequested) {
         setIsDebugUpdate(true);
-        setUpdateProgress(100);
-        setIsUpdateReady(true);
+        setUpdateProgress(0);
+        setIsUpdateDownloading(true);
+        let progress = 0;
+        debugProgressTimer = window.setInterval(() => {
+          progress = Math.min(progress + 10, 100);
+          setUpdateProgress(progress);
+          if (progress === 100) {
+            window.clearInterval(debugProgressTimer);
+            debugProgressTimer = undefined;
+            setIsUpdateDownloading(false);
+            setIsUpdateReady(true);
+          }
+        }, 250);
         return;
       }
       if (import.meta.env.DEV) return;
@@ -117,6 +129,7 @@ function App() {
 
     return () => {
       disposed = true;
+      if (debugProgressTimer !== undefined) window.clearInterval(debugProgressTimer);
       if (updateToClose && !isUpdateReady) void updateToClose.close();
     };
   }, []);
@@ -134,8 +147,8 @@ function App() {
     isDirtyRef.current = isDirty;
     currentPageRef.current = currentPage;
     isQuitDialogOpenRef.current = isQuitDialogOpen;
-    isDialogOpenRef.current = isQuitDialogOpen || pendingAction !== null || availableUpdate !== null || isDebugUpdate || Boolean(updateError);
-  }, [availableUpdate, currentPage, isDirty, isDebugUpdate, isQuitDialogOpen, pendingAction, updateError]);
+    isDialogOpenRef.current = isQuitDialogOpen || pendingAction !== null;
+  }, [currentPage, isDirty, isQuitDialogOpen, pendingAction]);
 
   useEffect(() => {
     if (currentPage === "memo" && !isQuitDialogOpen) memoInput.current?.focus();
@@ -421,14 +434,45 @@ function App() {
                 <img className="mayo-logo" src="/icon-bg-512.png" alt="" />
                 <Text weight="semibold">Mayo</Text>
               </HStack>
-              <Button
-                className="theme-toggle"
-                label={themeMode === "light" ? "ダークモードに切り替え" : "ライトモードに切り替え"}
-                isIconOnly
-                icon={<img src={themeMode === "light" ? lightIcon : darkIcon} alt="" />}
-                variant="secondary"
-                onClick={() => void changeThemeMode(themeMode === "light" ? "dark" : "light")}
-              />
+              <HStack gap={2} vAlign="center">
+                {(availableUpdate !== null || isDebugUpdate || updateError !== "") && (
+                  <HStack className="update-header-status" gap={2} vAlign="center">
+                    <Text color="secondary" role={updateError ? "alert" : undefined}>
+                      {updateError
+                        ? "更新を適用できませんでした"
+                        : isUpdateDownloading
+                          ? "更新をダウンロード中"
+                          : isDebugUpdate
+                            ? "更新あり（デバッグ）"
+                            : "更新があります"}
+                    </Text>
+                    {isUpdateDownloading && (
+                      <VStack className="update-progress-slot" gap={0}>
+                        <ProgressBar
+                          label="アップデートのダウンロード"
+                          value={updateProgress ?? 0}
+                          isIndeterminate={updateProgress === null}
+                          hasValueLabel={updateProgress !== null}
+                        />
+                      </VStack>
+                    )}
+                    {isUpdateReady && (
+                      <Button label="更新する" variant="primary" onClick={() => void installUpdate()} />
+                    )}
+                    {updateError && (
+                      <Button label="閉じる" variant="secondary" onClick={() => setUpdateError("")} />
+                    )}
+                  </HStack>
+                )}
+                <Button
+                  className="theme-toggle"
+                  label={themeMode === "light" ? "ダークモードに切り替え" : "ライトモードに切り替え"}
+                  isIconOnly
+                  icon={<img src={themeMode === "light" ? lightIcon : darkIcon} alt="" />}
+                  variant="secondary"
+                  onClick={() => void changeThemeMode(themeMode === "light" ? "dark" : "light")}
+                />
+              </HStack>
             </HStack>
             <HStack className="memo-file-heading" gap={2} vAlign="center">
               <Text>{filename ?? "新規メモ"}</Text>
@@ -502,20 +546,6 @@ function App() {
             onSaveAndQuit={saveAndQuit}
             onDiscardAndQuit={discardAndQuit}
             onCancelQuit={cancelQuit}
-          />
-        </Suspense>
-      )}
-      {(availableUpdate !== null || isDebugUpdate || updateError !== "") && (
-        <Suspense fallback={null}>
-          <UpdateDialog
-            isOpen={!isQuitDialogOpen && (availableUpdate !== null || isDebugUpdate || updateError !== "")}
-            version={isDebugUpdate ? "0.1.1（デバッグ表示）" : availableUpdate?.version ?? ""}
-            isDownloading={isUpdateDownloading}
-            progress={updateProgress}
-            isReady={isUpdateReady}
-            error={updateError}
-            onInstall={() => void installUpdate()}
-            onLater={() => void deferUpdate()}
           />
         </Suspense>
       )}

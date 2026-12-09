@@ -33,6 +33,14 @@
   height: 1.25em;
 }
 
+.update-header-status {
+  min-width: 0;
+}
+
+.update-progress-slot {
+  width: 7rem;
+}
+
 .memo-file-heading {
   min-width: 0;
   overflow-wrap: anywhere;
