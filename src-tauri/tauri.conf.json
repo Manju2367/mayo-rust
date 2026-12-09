@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "Mayo",
+        "focus": false,
         "width": 960,
         "height": 640,
         "fullscreen": true,
@@ -23,7 +24,7 @@
         "resizable": false,
         "minimizable": false,
         "maximizable": false,
-        "visible": true
+        "visible": false
       }
     ],
     "security": {

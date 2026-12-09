@@ -151,6 +151,7 @@ function App() {
   }, [currentPage, isDirty, isQuitDialogOpen, pendingAction]);
 
   useEffect(() => {
+    if (!document.hasFocus()) return;
     if (currentPage === "memo" && !isQuitDialogOpen) memoInput.current?.focus();
     if (currentPage === "list") document.getElementById("note-list-panel")?.focus();
   }, [currentPage, isQuitDialogOpen]);
@@ -437,21 +438,18 @@ function App() {
               <HStack gap={2} vAlign="center">
                 {(availableUpdate !== null || isDebugUpdate || updateError !== "") && (
                   <HStack className="update-header-status" gap={2} vAlign="center">
-                    <Text color="secondary" role={updateError ? "alert" : undefined}>
-                      {updateError
-                        ? "更新を適用できませんでした"
-                        : isUpdateDownloading
-                          ? "更新をダウンロード中"
-                          : isDebugUpdate
-                            ? "更新あり（デバッグ）"
-                            : "更新があります"}
-                    </Text>
+                    {(isUpdateDownloading || updateError) && (
+                      <Text color="secondary" role={updateError ? "alert" : undefined}>
+                        {updateError ? "更新を適用できませんでした" : "更新をダウンロード中"}
+                      </Text>
+                    )}
                     {isUpdateDownloading && (
                       <VStack className="update-progress-slot" gap={0}>
                         <ProgressBar
                           label="アップデートのダウンロード"
                           value={updateProgress ?? 0}
                           isIndeterminate={updateProgress === null}
+                          isLabelHidden
                           hasValueLabel={updateProgress !== null}
                         />
                       </VStack>
@@ -485,7 +483,6 @@ function App() {
               ref={memoInput}
               label="メモの内容"
               isLabelHidden
-              hasAutoFocus
               rows={18}
               value={memo}
               onChange={(value) => {
