@@ -300,7 +300,7 @@ function App() {
             <HStack className="memo-file-heading" gap={2} vAlign="center">
               <Text>{filename ?? "新規メモ"}</Text>
               {isDirty
-                ? <Badge label="＊ 未保存" variant="warning" />
+                ? <Badge label="＊ 未保存" variant="red" />
                 : filename && <Badge label="✓ 保存済み" variant="success" />}
             </HStack>
 
