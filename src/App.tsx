@@ -10,6 +10,7 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Theme } from "@astryxdesign/core/theme";
 import { VStack } from "@astryxdesign/core/VStack";
 import { mayoTheme } from "./themes/mayo.js";
+import NoteListLoading from "./components/NoteListLoading";
 import type { PendingAction } from "./components/AppDialogs";
 import "./App.css";
 
@@ -327,7 +328,7 @@ function App() {
 
           </VStack>
         ) : (
-          <Suspense fallback={<Text role="status">メモ一覧を読み込んでいます…</Text>}>
+          <Suspense fallback={<NoteListLoading />}>
             <NoteList
               onOpenNote={requestOpenNote}
               onCreateNew={requestNewMemo}

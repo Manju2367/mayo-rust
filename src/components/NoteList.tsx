@@ -7,6 +7,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
+import NoteListLoading from "./NoteListLoading";
 import {
   pixel,
   proportional,
@@ -332,7 +333,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted }: NoteListProps) {
       </HStack>
 
       {isLoading ? (
-        <Text role="status" aria-live="polite">メモ一覧を読み込んでいます…</Text>
+        <NoteListLoading />
       ) : loadError ? (
         <VStack gap={2}>
           <Text role="alert">{loadError}</Text>
