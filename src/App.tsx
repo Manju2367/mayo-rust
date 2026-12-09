@@ -21,6 +21,22 @@ import "./App.css";
 
 const AppDialogs = lazy(() => import("./components/AppDialogs"));
 const NoteList = lazy(() => import("./components/NoteList"));
+const memoPlaceholders = [
+  "メモを書き留める",
+  "ささっとメモる",
+  "何を書こうか？",
+  "何か書いてみよう",
+  "メモメモ…",
+  "マヨってる？",
+  "アイデアを書き残す",
+  "忘れないようにメモしよう",
+  "何を書こうとしてたんだっけ…？",
+  "未来の自分へ",
+] as const;
+
+function randomMemoPlaceholder() {
+  return memoPlaceholders[Math.floor(Math.random() * memoPlaceholders.length)];
+}
 
 interface NoteDocument {
   filename: string;
@@ -28,6 +44,7 @@ interface NoteDocument {
 }
 
 function App() {
+  const [memoPlaceholder, setMemoPlaceholder] = useState<string>(memoPlaceholders[0]);
   const [memo, setMemo] = useState("");
   const [savedMemo, setSavedMemo] = useState("");
   const [filename, setFilename] = useState<string | null>(null);
@@ -349,6 +366,7 @@ function App() {
     setMemo("");
     setSavedMemo("");
     setFilename(null);
+    setMemoPlaceholder(randomMemoPlaceholder());
     setSaveStatus("");
     setPendingAction(null);
     setCurrentPage("memo");
@@ -559,7 +577,7 @@ function App() {
                 setMemo(nextValue);
                 requestAnimationFrame(() => input.setSelectionRange(start + 1, start + 1));
               }}
-              placeholder="ここにメモを書き留めます…"
+              placeholder={memoPlaceholder}
               hasSpellCheck={false}
             />
 
