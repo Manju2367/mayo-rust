@@ -1,50 +1,49 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
+import { useState, type FormEvent } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { VStack } from "@astryxdesign/core/VStack";
 import "./App.css";
 
 function App() {
-  const [greetMsg, setGreetMsg] = useState("");
   const [name, setName] = useState("");
+  const [greeting, setGreeting] = useState("");
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+  function greet(event: FormEvent<HTMLElement>) {
+    event.preventDefault();
+    const trimmedName = name.trim();
+    if (trimmedName) setGreeting(`${trimmedName}さん、こんにちは！`);
   }
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
+    <VStack as="main" className="app-shell" maxWidth="40rem" minHeight="100vh" padding={4} justify="center" gap={4}>
+      <VStack gap={1}>
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <Heading level={1}>Astryx UI チェック</Heading>
+          <Badge label="動作確認" variant="success" />
+        </HStack>
+        <Text color="secondary">入力・ボタン・バッジを試すシンプルな画面です。</Text>
+      </VStack>
 
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+      <Card>
+        <VStack as="form" gap={3} onSubmit={greet}>
+          <TextInput
+            label="お名前"
+            value={name}
+            onChange={setName}
+            placeholder="例：Mayo"
+          />
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <Button label="あいさつする" type="submit" variant="primary" />
+            {greeting && <Text role="status">{greeting}</Text>}
+          </HStack>
+        </VStack>
+      </Card>
+    </VStack>
   );
 }
 
