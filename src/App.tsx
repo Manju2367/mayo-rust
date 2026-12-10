@@ -7,6 +7,7 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { HStack } from "@astryxdesign/core/HStack";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
@@ -16,6 +17,11 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { mayoTheme } from "./themes/mayo.js";
 import lightIcon from "./assets/light.svg";
 import darkIcon from "./assets/dark.svg";
+import arrowIcon from "./assets/arrow.svg";
+import chevronIcon from "./assets/chevron.svg";
+import closeIcon from "./assets/close.svg";
+import replaceIcon from "./assets/replace.svg";
+import replaceAllIcon from "./assets/replaceAll.svg";
 import NoteListLoading from "./components/NoteListLoading";
 import type { PendingAction } from "./components/AppDialogs";
 import "./App.css";
@@ -773,29 +779,43 @@ function App() {
                           ? "一致なし"
                           : `${selectedMatchIndex + 1} / ${matches.length}`}
                     </Text>
-                    <Button
+                    <IconButton
                       ref={previousMatchButton}
                       label="前へ"
+                      tooltip="前へ"
+                      icon={<img className="memo-search-icon memo-search-icon--previous" src={arrowIcon} alt="" />}
                       variant="secondary"
                       isDisabled={matches.length === 0}
                       onClick={() => moveSearchMatch(-1)}
                     />
-                    <Button
+                    <IconButton
                       ref={nextMatchButton}
                       label="次へ"
+                      tooltip="次へ"
+                      icon={<img className="memo-search-icon memo-search-icon--next" src={arrowIcon} alt="" />}
                       variant="secondary"
                       isDisabled={matches.length === 0}
                       onClick={() => moveSearchMatch(1)}
                     />
-                    <Button
+                    <IconButton
                       ref={closeSearchButton}
                       label="閉じる"
+                      tooltip="閉じる"
+                      icon={<img className="memo-search-icon" src={closeIcon} alt="" />}
                       variant="secondary"
                       onClick={closeSearch}
                     />
-                    <Button
+                    <IconButton
                       ref={toggleReplaceButton}
                       label={isReplaceOpen ? "置換を閉じる" : "置換を開く"}
+                      tooltip={isReplaceOpen ? "置換を閉じる" : "置換を開く"}
+                      icon={
+                        <img
+                          className={`memo-search-icon${isReplaceOpen ? " memo-search-icon--expanded" : ""}`}
+                          src={chevronIcon}
+                          alt=""
+                        />
+                      }
                       variant="secondary"
                       onClick={() => {
                         if (isReplaceOpen) {
@@ -819,16 +839,20 @@ function App() {
                         value={replaceText}
                         onChange={setReplaceText}
                       />
-                      <Button
+                      <IconButton
                         ref={replaceButton}
                         label="置換"
+                        tooltip="置換"
+                        icon={<img className="memo-search-icon" src={replaceIcon} alt="" />}
                         variant="secondary"
                         isDisabled={matches.length === 0 || replaceText === ""}
                         onClick={replaceCurrentMatch}
                       />
-                      <Button
+                      <IconButton
                         ref={replaceAllButton}
                         label="すべて置換"
+                        tooltip="すべて置換"
+                        icon={<img className="memo-search-icon" src={replaceAllIcon} alt="" />}
                         variant="secondary"
                         isDisabled={matches.length === 0 || replaceText === ""}
                         onClick={replaceAllMatches}

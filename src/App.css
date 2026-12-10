@@ -72,6 +72,29 @@
   white-space: nowrap;
 }
 
+.memo-search-icon {
+  display: block;
+  width: 1.125em;
+  height: 1.125em;
+  object-fit: contain;
+}
+
+.memo-search-icon--previous {
+  transform: rotate(-90deg);
+}
+
+.memo-search-icon--next {
+  transform: rotate(90deg);
+}
+
+.memo-search-icon--expanded {
+  transform: rotate(90deg);
+}
+
+html[data-theme="dark"] .memo-search-icon {
+  filter: invert(1);
+}
+
 .memo-editor-layer {
   position: relative;
   min-width: 0;
