@@ -749,7 +749,7 @@ function App() {
                 />
               </HStack>
             </HStack>
-            <HStack className="memo-file-heading" gap={2} vAlign="end" justify="between" wrap="wrap">
+            <HStack className="memo-file-heading" gap={2}>
               <HStack className="memo-file-info" gap={2} vAlign="end">
                 <Text>{filename ?? "新規メモ"}</Text>
                 {isDirty

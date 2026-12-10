@@ -42,6 +42,9 @@
 }
 
 .memo-file-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(70%);
+  align-items: end;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -55,10 +58,9 @@
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: auto;
   align-items: center;
-  flex: 1 1 60%;
+  justify-self: end;
   min-width: 0;
-  max-width: 70%;
-  margin-inline-start: auto;
+  width: 100%;
 }
 
 .memo-search-controls {
