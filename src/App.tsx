@@ -438,14 +438,14 @@ function App() {
           nextMatchButton.current,
           closeSearchButton.current,
           toggleReplaceButton.current,
-        ].filter((element): element is HTMLElement => element !== null);
+        ].filter((element): element is HTMLButtonElement | HTMLInputElement => element !== null);
         if (focusable.length === 0) return;
         event.preventDefault();
-        const currentIndex = focusable.indexOf(document.activeElement as HTMLElement);
+        const currentIndex = focusable.findIndex((element) => element === document.activeElement);
         const nextIndex = currentIndex === -1
           ? (event.shiftKey ? focusable.length - 1 : 0)
           : (currentIndex + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length;
-        focusable[nextIndex].focus();
+        focusable[nextIndex]?.focus();
       } else if (hasModifier && !event.altKey && event.shiftKey && key === "s") {
         event.preventDefault();
         shortcutActionsRef.current.saveAsNew();
@@ -761,7 +761,7 @@ function App() {
                   <HStack className="memo-search-controls" gap={1} vAlign="center" wrap="wrap">
                     <TextInput
                       ref={searchInput}
-                      className="memo-search-input"
+                      containerClassName="memo-search-input"
                       size="sm"
                       label="検索"
                       isLabelHidden
@@ -818,7 +818,7 @@ function App() {
                     <HStack className="memo-replace-controls" gap={1} vAlign="center" wrap="wrap">
                       <TextInput
                         ref={replaceInput}
-                        className="memo-replace-input"
+                        containerClassName="memo-replace-input"
                         size="sm"
                         label="置換後の文字列"
                         isLabelHidden
