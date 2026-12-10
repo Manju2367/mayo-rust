@@ -46,6 +46,7 @@
   grid-template-columns: minmax(0, 1fr) fit-content(70%);
   align-items: end;
   min-width: 0;
+  min-height: var(--size-element-sm);
   overflow-wrap: anywhere;
 }
 
