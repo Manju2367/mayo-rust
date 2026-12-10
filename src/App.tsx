@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
@@ -10,6 +10,7 @@ import { HStack } from "@astryxdesign/core/HStack";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { Theme } from "@astryxdesign/core/theme";
 import { VStack } from "@astryxdesign/core/VStack";
 import { mayoTheme } from "./themes/mayo.js";
@@ -38,6 +39,40 @@ function randomMemoPlaceholder() {
   return memoPlaceholders[Math.floor(Math.random() * memoPlaceholders.length)];
 }
 
+/** Returns the UTF-16 ranges of case-insensitive matches in the memo text. */
+function findMatches(text: string, query: string) {
+  if (query === "") return [];
+  const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const matcher = new RegExp(escapedQuery, "giu");
+  return Array.from(text.matchAll(matcher), (match) => ({
+    start: match.index ?? 0,
+    end: (match.index ?? 0) + match[0].length,
+  }));
+}
+
+/** Renders matching text ranges as marks while preserving the memo's whitespace. */
+function renderSearchHighlights(
+  text: string,
+  matches: Array<{ start: number; end: number }>,
+  activeMatchIndex: number,
+): ReactNode {
+  const parts: ReactNode[] = [];
+  let previousEnd = 0;
+
+  matches.forEach((match, index) => {
+    if (match.start > previousEnd) parts.push(text.slice(previousEnd, match.start));
+    parts.push(
+      <mark className="memo-search-highlight" data-active={index === activeMatchIndex} key={match.start}>
+        {text.slice(match.start, match.end)}
+      </mark>,
+    );
+    previousEnd = match.end;
+  });
+
+  if (previousEnd < text.length) parts.push(text.slice(previousEnd));
+  return parts;
+}
+
 interface NoteDocument {
   filename: string;
   content: string;
@@ -52,6 +87,11 @@ function App() {
   const [isSaving, setIsSaving] = useState(false);
   const [themeMode, setThemeMode] = useState<"light" | "dark">("light");
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isReplaceOpen, setIsReplaceOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [replaceText, setReplaceText] = useState("");
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [isQuitDialogOpen, setIsQuitDialogOpen] = useState(false);
   const [quitError, setQuitError] = useState("");
@@ -62,8 +102,20 @@ function App() {
   const [isUpdateReady, setIsUpdateReady] = useState(false);
   const [updateError, setUpdateError] = useState("");
   const memoInput = useRef<HTMLTextAreaElement>(null);
+  const memoEditorRef = useRef<HTMLElement>(null);
+  const highlightLayerRef = useRef<HTMLElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const previousMatchButton = useRef<HTMLButtonElement>(null);
+  const nextMatchButton = useRef<HTMLButtonElement>(null);
+  const replaceButton = useRef<HTMLButtonElement>(null);
+  const replaceAllButton = useRef<HTMLButtonElement>(null);
+  const closeSearchButton = useRef<HTMLButtonElement>(null);
+  const toggleReplaceButton = useRef<HTMLButtonElement>(null);
   const isDirtyRef = useRef(false);
   const currentPageRef = useRef(currentPage);
+  const isSearchOpenRef = useRef(isSearchOpen);
+  const isReplaceOpenRef = useRef(isReplaceOpen);
   const isQuitDialogOpenRef = useRef(false);
   const isDialogOpenRef = useRef(false);
   const allowQuitRef = useRef(false);
@@ -74,9 +126,79 @@ function App() {
     saveAsNew: () => {},
     create: () => {},
     toggleList: () => {},
+    find: () => {},
     escape: () => {},
   });
   const isDirty = memo !== savedMemo;
+  const matches = useMemo(() => findMatches(memo, searchQuery), [memo, searchQuery]);
+  const selectedMatchIndex = matches.length === 0 ? 0 : activeMatchIndex % matches.length;
+  isSearchOpenRef.current = isSearchOpen;
+  isReplaceOpenRef.current = isReplaceOpen;
+
+  useEffect(() => {
+    if (!isSearchOpen) return;
+    const match = matches[selectedMatchIndex];
+    if (match) memoInput.current?.setSelectionRange(match.start, match.end);
+  }, [isSearchOpen, matches, memo, selectedMatchIndex]);
+
+  useLayoutEffect(() => {
+    const input = memoInput.current;
+    const layer = highlightLayerRef.current;
+    const editor = memoEditorRef.current;
+    if (!isSearchOpen || matches.length === 0 || !input || !layer || !editor) return;
+
+    function syncLayer() {
+      if (!input || !layer || !editor) return;
+      const inputBounds = input.getBoundingClientRect();
+      const editorBounds = editor.getBoundingClientRect();
+      const computed = window.getComputedStyle(input);
+
+      layer.style.left = `${inputBounds.left - editorBounds.left}px`;
+      layer.style.top = `${inputBounds.top - editorBounds.top}px`;
+      layer.style.width = `${input.clientWidth}px`;
+      layer.style.height = `${input.clientHeight}px`;
+      layer.style.font = computed.font;
+      layer.style.lineHeight = computed.lineHeight;
+      layer.style.letterSpacing = computed.letterSpacing;
+      layer.style.wordSpacing = computed.wordSpacing;
+      layer.style.textAlign = computed.textAlign;
+      layer.style.textIndent = computed.textIndent;
+      layer.style.textTransform = computed.textTransform;
+      layer.style.direction = computed.direction;
+      layer.style.padding = computed.padding;
+      layer.style.tabSize = computed.tabSize;
+      layer.style.whiteSpace = computed.whiteSpace;
+      layer.style.overflowWrap = computed.overflowWrap;
+      layer.style.wordBreak = computed.wordBreak;
+      layer.scrollTop = input.scrollTop;
+      layer.scrollLeft = input.scrollLeft;
+    }
+
+    syncLayer();
+    const observer = new ResizeObserver(syncLayer);
+    observer.observe(input);
+    observer.observe(editor);
+    window.addEventListener("resize", syncLayer);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", syncLayer);
+    };
+  }, [isSearchOpen, matches, memo]);
+
+  useEffect(() => {
+    if (!isSearchOpen) return;
+    requestAnimationFrame(() => {
+      searchInput.current?.focus();
+      searchInput.current?.select();
+    });
+  }, [isSearchOpen]);
+
+  useEffect(() => {
+    if (currentPage === "list") {
+      setIsSearchOpen(false);
+      setIsReplaceOpen(false);
+    }
+  }, [currentPage]);
 
   useEffect(() => {
     void invoke<"light" | "dark">("load_theme_mode")
@@ -196,12 +318,7 @@ function App() {
     }
 
     function focusShownWindow() {
-      requestAnimationFrame(() => {
-        void appWindow
-          .setFocus()
-          .then(focusCurrentPage)
-          .catch((error: unknown) => console.error("ウィンドウにフォーカスできませんでした。", error));
-      });
+      focusCurrentPage();
     }
 
     void listen("window-shown", focusShownWindow).then((stopListening) => {
@@ -270,8 +387,18 @@ function App() {
     saveAsNew: () => void saveMemoAsNew(),
     create: requestNewMemo,
     toggleList: () => setCurrentPage((page) => page === "memo" ? "list" : "memo"),
+    find: () => {
+      if (currentPageRef.current !== "memo") return;
+      setIsSearchOpen(true);
+      requestAnimationFrame(() => {
+        searchInput.current?.focus();
+        searchInput.current?.select();
+      });
+    },
     escape: () => {
-      if (currentPageRef.current === "list") {
+      if (isSearchOpenRef.current) {
+        closeSearch();
+      } else if (currentPageRef.current === "list") {
         setCurrentPage("memo");
         memoInput.current?.focus();
       } else if (isTauri()) {
@@ -285,7 +412,27 @@ function App() {
       if (event.isComposing || isDialogOpenRef.current) return;
       const key = event.key.toLowerCase();
       const hasModifier = event.ctrlKey || event.metaKey;
-      if (hasModifier && !event.altKey && event.shiftKey && key === "s") {
+      if (hasModifier && !event.altKey && !event.shiftKey && key === "f") {
+        if (currentPageRef.current !== "memo") return;
+        event.preventDefault();
+        shortcutActionsRef.current.find();
+      } else if (isSearchOpenRef.current && currentPageRef.current === "memo" && event.key === "Tab") {
+        const focusable = [
+          searchInput.current,
+          ...(isReplaceOpenRef.current ? [replaceInput.current, replaceButton.current, replaceAllButton.current] : []),
+          previousMatchButton.current,
+          nextMatchButton.current,
+          closeSearchButton.current,
+          toggleReplaceButton.current,
+        ].filter((element): element is HTMLElement => element !== null);
+        if (focusable.length === 0) return;
+        event.preventDefault();
+        const currentIndex = focusable.indexOf(document.activeElement as HTMLElement);
+        const nextIndex = currentIndex === -1
+          ? (event.shiftKey ? focusable.length - 1 : 0)
+          : (currentIndex + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length;
+        focusable[nextIndex].focus();
+      } else if (hasModifier && !event.altKey && event.shiftKey && key === "s") {
         event.preventDefault();
         shortcutActionsRef.current.saveAsNew();
       } else if (hasModifier && !event.altKey && !event.shiftKey && key === "s") {
@@ -492,6 +639,39 @@ function App() {
     if (update) await update.close();
   }
 
+  /** Closes the search controls and restores focus to the memo editor. */
+  function closeSearch() {
+    setIsSearchOpen(false);
+    setIsReplaceOpen(false);
+    requestAnimationFrame(() => memoInput.current?.focus());
+  }
+
+  /** Moves the active match by one result, wrapping at either end. */
+  function moveSearchMatch(direction: -1 | 1) {
+    if (matches.length === 0) return;
+    setActiveMatchIndex((index) => (index + direction + matches.length) % matches.length);
+  }
+
+  /** Replaces the active match with the non-empty replacement text. */
+  function replaceCurrentMatch() {
+    const match = matches[selectedMatchIndex];
+    if (!match || replaceText === "") return;
+    const nextMemo = `${memo.slice(0, match.start)}${replaceText}${memo.slice(match.end)}`;
+    setMemo(nextMemo);
+    setSaveStatus("");
+    setActiveMatchIndex(Math.min(activeMatchIndex, Math.max(findMatches(nextMemo, searchQuery).length - 1, 0)));
+  }
+
+  /** Replaces every current match with the non-empty replacement text. */
+  function replaceAllMatches() {
+    if (matches.length === 0 || replaceText === "") return;
+    const escapedQuery = searchQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const nextMemo = memo.replace(new RegExp(escapedQuery, "giu"), () => replaceText);
+    setMemo(nextMemo);
+    setSaveStatus("");
+    setActiveMatchIndex(0);
+  }
+
   return (
     <Theme theme={mayoTheme} mode={themeMode}>
     <VStack
@@ -549,37 +729,150 @@ function App() {
                 />
               </HStack>
             </HStack>
-            <HStack className="memo-file-heading" gap={2} vAlign="center">
-              <Text>{filename ?? "新規メモ"}</Text>
-              {isDirty
-                ? <Badge label="＊ 未保存" variant="red" />
-                : filename && <Badge label="✓ 保存済み" variant="success" />}
+            <HStack className="memo-file-heading" gap={2} vAlign="center" justify="between" wrap="wrap">
+              <HStack className="memo-file-info" gap={2} vAlign="center">
+                <Text>{filename ?? "新規メモ"}</Text>
+                {isDirty
+                  ? <Badge label="＊ 未保存" variant="red" />
+                  : filename && <Badge label="✓ 保存済み" variant="success" />}
+              </HStack>
+              {isSearchOpen && (
+                <VStack className="memo-search-toolbar" gap={2}>
+                  <HStack className="memo-search-controls" gap={1} vAlign="center" wrap="wrap">
+                    <TextInput
+                      ref={searchInput}
+                      className="memo-search-input"
+                      label="検索"
+                      isLabelHidden
+                      type="search"
+                      placeholder="検索"
+                      value={searchQuery}
+                      onChange={(value) => {
+                        setSearchQuery(value);
+                        setActiveMatchIndex(0);
+                      }}
+                      onEnter={() => moveSearchMatch(1)}
+                    />
+                    <Text className="memo-search-count" color="secondary" aria-live="polite">
+                      {searchQuery === ""
+                        ? ""
+                        : matches.length === 0
+                          ? "一致なし"
+                          : `${selectedMatchIndex + 1} / ${matches.length}`}
+                    </Text>
+                    <Button
+                      ref={previousMatchButton}
+                      label="前へ"
+                      variant="secondary"
+                      isDisabled={matches.length === 0}
+                      onClick={() => moveSearchMatch(-1)}
+                    />
+                    <Button
+                      ref={nextMatchButton}
+                      label="次へ"
+                      variant="secondary"
+                      isDisabled={matches.length === 0}
+                      onClick={() => moveSearchMatch(1)}
+                    />
+                    <Button
+                      ref={closeSearchButton}
+                      label="閉じる"
+                      variant="secondary"
+                      onClick={closeSearch}
+                    />
+                    <Button
+                      ref={toggleReplaceButton}
+                      label={isReplaceOpen ? "置換を閉じる" : "置換を開く"}
+                      variant="secondary"
+                      onClick={() => {
+                        if (isReplaceOpen) {
+                          setIsReplaceOpen(false);
+                          requestAnimationFrame(() => toggleReplaceButton.current?.focus());
+                        } else {
+                          setIsReplaceOpen(true);
+                          requestAnimationFrame(() => replaceInput.current?.focus());
+                        }
+                      }}
+                    />
+                  </HStack>
+                  {isReplaceOpen && (
+                    <HStack className="memo-replace-controls" gap={1} vAlign="center" wrap="wrap">
+                      <TextInput
+                        ref={replaceInput}
+                        className="memo-replace-input"
+                        label="置換後の文字列"
+                        isLabelHidden
+                        placeholder="置換後の文字列"
+                        value={replaceText}
+                        onChange={setReplaceText}
+                      />
+                      <Button
+                        ref={replaceButton}
+                        label="置換"
+                        variant="secondary"
+                        isDisabled={matches.length === 0 || replaceText === ""}
+                        onClick={replaceCurrentMatch}
+                      />
+                      <Button
+                        ref={replaceAllButton}
+                        label="すべて置換"
+                        variant="secondary"
+                        isDisabled={matches.length === 0 || replaceText === ""}
+                        onClick={replaceAllMatches}
+                      />
+                    </HStack>
+                  )}
+                </VStack>
+              )}
             </HStack>
 
-            <TextArea
-              ref={memoInput}
-              label="メモの内容"
-              isLabelHidden
-              rows={18}
-              value={memo}
-              onChange={(value) => {
-                setMemo(value);
-                setSaveStatus("");
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "Tab") return;
-                event.preventDefault();
-                const input = memoInput.current;
-                if (!input) return;
-                const start = input.selectionStart;
-                const end = input.selectionEnd;
-                const nextValue = `${memo.slice(0, start)}\t${memo.slice(end)}`;
-                setMemo(nextValue);
-                requestAnimationFrame(() => input.setSelectionRange(start + 1, start + 1));
-              }}
-              placeholder={memoPlaceholder}
-              hasSpellCheck={false}
-            />
+            <VStack
+              ref={memoEditorRef}
+              className={`memo-editor-layer${isSearchOpen && matches.length > 0 ? " is-search-highlighting" : ""}`}
+              width="100%"
+            >
+              <TextArea
+                ref={memoInput}
+                controlClassName="memo-editor-control"
+                label="メモの内容"
+                isLabelHidden
+                rows={18}
+                value={memo}
+                onChange={(value) => {
+                  setMemo(value);
+                  setSaveStatus("");
+                }}
+                onScroll={(event) => {
+                  const layer = highlightLayerRef.current;
+                  if (!layer) return;
+                  layer.scrollTop = event.currentTarget.scrollTop;
+                  layer.scrollLeft = event.currentTarget.scrollLeft;
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Tab") return;
+                  event.preventDefault();
+                  const input = memoInput.current;
+                  if (!input) return;
+                  const start = input.selectionStart;
+                  const end = input.selectionEnd;
+                  const nextValue = `${memo.slice(0, start)}\t${memo.slice(end)}`;
+                  setMemo(nextValue);
+                  requestAnimationFrame(() => input.setSelectionRange(start + 1, start + 1));
+                }}
+                placeholder={memoPlaceholder}
+                hasSpellCheck={false}
+              />
+              {isSearchOpen && matches.length > 0 && (
+                <Text
+                  ref={highlightLayerRef}
+                  as="p"
+                  className="memo-highlight-layer"
+                  aria-hidden="true"
+                >
+                  {renderSearchHighlights(memo, matches, selectedMatchIndex)}
+                </Text>
+              )}
+            </VStack>
 
           </VStack>
         ) : (
@@ -594,7 +887,7 @@ function App() {
         <HStack className="app-footer" justify="between" vAlign="center" wrap="wrap">
           <Text color="secondary">
             {currentPage === "memo" ? (
-              <> <kbd>Ctrl+S</kbd> 保存　|　<kbd>Ctrl+Shift+S</kbd> 新規メモ保存　|　<kbd>Ctrl+N</kbd> 新規 </>
+              <> <kbd>Ctrl+F</kbd> 検索　|　<kbd>Ctrl+S</kbd> 保存　|　<kbd>Ctrl+Shift+S</kbd> 新規メモ保存　|　<kbd>Ctrl+N</kbd> 新規 </>
             ) : (
               <><kbd>↑</kbd><kbd>↓</kbd> 選択　|　<kbd>Enter</kbd> 開く　|　<kbd>D</kbd> 削除　|　<kbd>Ctrl+Shift+D</kbd> 即時削除</>
             )}

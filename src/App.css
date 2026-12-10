@@ -46,6 +46,68 @@
   overflow-wrap: anywhere;
 }
 
+.memo-file-info {
+  min-width: 0;
+}
+
+.memo-search-toolbar {
+  flex: 1 1 60%;
+  min-width: 0;
+  max-width: 70%;
+  margin-inline-start: auto;
+}
+
+.memo-search-controls,
+.memo-replace-controls {
+  width: 100%;
+}
+
+.memo-search-input,
+.memo-replace-input {
+  flex: 1;
+  min-width: var(--size-element-lg);
+}
+
+.memo-search-count {
+  white-space: nowrap;
+}
+
+.memo-editor-layer {
+  position: relative;
+  min-width: 0;
+}
+
+.memo-editor-layer.is-search-highlighting .memo-editor-control textarea {
+  color: transparent;
+  caret-color: var(--color-text-primary);
+  -webkit-text-fill-color: transparent;
+}
+
+.memo-highlight-layer {
+  position: absolute;
+  z-index: 2;
+  overflow: hidden;
+  margin: 0;
+  border: 0;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  color: var(--color-text-primary);
+  background: transparent;
+  pointer-events: none;
+}
+
+.memo-search-highlight {
+  border-radius: var(--radius-inner);
+  background-color: var(--color-accent-muted);
+  color: var(--color-text-primary);
+}
+
+.memo-search-highlight[data-active="true"] {
+  background-color: var(--color-accent);
+  color: var(--color-background-card);
+}
+
 .note-list-panel {
   max-height: 65vh;
   overflow-y: auto;
@@ -68,6 +130,11 @@
 .app-shell textarea {
   scrollbar-width: thin;
   scrollbar-color: var(--color-border-emphasized) var(--color-background-muted);
+}
+
+.app-shell textarea::selection {
+  background-color: var(--color-accent-muted);
+  color: var(--color-text-primary);
 }
 
 .note-list-panel::-webkit-scrollbar,
