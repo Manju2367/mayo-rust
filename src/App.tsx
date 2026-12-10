@@ -135,12 +135,6 @@ function App() {
   isSearchOpenRef.current = isSearchOpen;
   isReplaceOpenRef.current = isReplaceOpen;
 
-  useEffect(() => {
-    if (!isSearchOpen) return;
-    const match = matches[selectedMatchIndex];
-    if (match) memoInput.current?.setSelectionRange(match.start, match.end);
-  }, [isSearchOpen, matches, memo, selectedMatchIndex]);
-
   useLayoutEffect(() => {
     const input = memoInput.current;
     const layer = highlightLayerRef.current;
@@ -172,6 +166,19 @@ function App() {
       layer.style.wordBreak = computed.wordBreak;
       layer.scrollTop = input.scrollTop;
       layer.scrollLeft = input.scrollLeft;
+
+      const activeMark = layer.querySelector<HTMLElement>('[data-active="true"]');
+      if (activeMark) {
+        const markBounds = activeMark.getBoundingClientRect();
+        const visibleTop = inputBounds.top + input.clientTop;
+        const visibleBottom = visibleTop + input.clientHeight;
+        if (markBounds.top < visibleTop) {
+          input.scrollTop -= visibleTop - markBounds.top;
+        } else if (markBounds.bottom > visibleBottom) {
+          input.scrollTop += markBounds.bottom - visibleBottom;
+        }
+        layer.scrollTop = input.scrollTop;
+      }
     }
 
     syncLayer();
@@ -183,7 +190,7 @@ function App() {
       observer.disconnect();
       window.removeEventListener("resize", syncLayer);
     };
-  }, [isSearchOpen, matches, memo]);
+  }, [isSearchOpen, matches, memo, selectedMatchIndex]);
 
   useEffect(() => {
     if (!isSearchOpen) return;
@@ -657,9 +664,15 @@ function App() {
     const match = matches[selectedMatchIndex];
     if (!match || replaceText === "") return;
     const nextMemo = `${memo.slice(0, match.start)}${replaceText}${memo.slice(match.end)}`;
+    const nextMatches = findMatches(nextMemo, searchQuery);
+    const nextMatch = matches[selectedMatchIndex + 1];
+    const nextMatchStart = nextMatch
+      ? nextMatch.start + replaceText.length - (match.end - match.start)
+      : matches[0]?.start;
+    const nextIndex = nextMatches.findIndex((next) => next.start === nextMatchStart);
     setMemo(nextMemo);
     setSaveStatus("");
-    setActiveMatchIndex(Math.min(activeMatchIndex, Math.max(findMatches(nextMemo, searchQuery).length - 1, 0)));
+    setActiveMatchIndex(nextIndex === -1 ? 0 : nextIndex);
   }
 
   /** Replaces every current match with the non-empty replacement text. */
