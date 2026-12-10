@@ -12,6 +12,7 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Theme } from "@astryxdesign/core/theme";
 import { VStack } from "@astryxdesign/core/VStack";
 import { mayoTheme } from "./themes/mayo.js";
@@ -748,19 +749,20 @@ function App() {
                 />
               </HStack>
             </HStack>
-            <HStack className="memo-file-heading" gap={2} vAlign="center" justify="between" wrap="wrap">
-              <HStack className="memo-file-info" gap={2} vAlign="center">
+            <HStack className="memo-file-heading" gap={2} vAlign="end" justify="between" wrap="wrap">
+              <HStack className="memo-file-info" gap={2} vAlign="end">
                 <Text>{filename ?? "新規メモ"}</Text>
                 {isDirty
                   ? <Badge label="＊ 未保存" variant="red" />
                   : filename && <Badge label="✓ 保存済み" variant="success" />}
               </HStack>
               {isSearchOpen && (
-                <VStack className="memo-search-toolbar" gap={2}>
+                <VStack className={`memo-search-toolbar${isReplaceOpen ? " is-replace-open" : ""}`} gap={1}>
                   <HStack className="memo-search-controls" gap={1} vAlign="center" wrap="wrap">
                     <TextInput
                       ref={searchInput}
                       className="memo-search-input"
+                      size="sm"
                       label="検索"
                       isLabelHidden
                       type="search"
@@ -779,36 +781,85 @@ function App() {
                           ? "一致なし"
                           : `${selectedMatchIndex + 1} / ${matches.length}`}
                     </Text>
-                    <IconButton
-                      ref={previousMatchButton}
-                      label="前へ"
-                      tooltip="前へ"
-                      icon={<img className="memo-search-icon memo-search-icon--previous" src={arrowIcon} alt="" />}
-                      variant="secondary"
-                      isDisabled={matches.length === 0}
-                      onClick={() => moveSearchMatch(-1)}
-                    />
-                    <IconButton
-                      ref={nextMatchButton}
-                      label="次へ"
-                      tooltip="次へ"
-                      icon={<img className="memo-search-icon memo-search-icon--next" src={arrowIcon} alt="" />}
-                      variant="secondary"
-                      isDisabled={matches.length === 0}
-                      onClick={() => moveSearchMatch(1)}
-                    />
-                    <IconButton
-                      ref={closeSearchButton}
-                      label="閉じる"
-                      tooltip="閉じる"
-                      icon={<img className="memo-search-icon" src={closeIcon} alt="" />}
-                      variant="secondary"
-                      onClick={closeSearch}
-                    />
+                    <Tooltip content="前へ" focusTrigger="never" touchTrigger="none">
+                      <IconButton
+                        ref={previousMatchButton}
+                        label="前へ"
+                        size="sm"
+                        icon={<img className="memo-search-icon memo-search-icon--previous" src={arrowIcon} alt="" />}
+                        variant="secondary"
+                        isDisabled={matches.length === 0}
+                        onClick={() => moveSearchMatch(-1)}
+                      />
+                    </Tooltip>
+                    <Tooltip content="次へ" focusTrigger="never" touchTrigger="none">
+                      <IconButton
+                        ref={nextMatchButton}
+                        label="次へ"
+                        size="sm"
+                        icon={<img className="memo-search-icon memo-search-icon--next" src={arrowIcon} alt="" />}
+                        variant="secondary"
+                        isDisabled={matches.length === 0}
+                        onClick={() => moveSearchMatch(1)}
+                      />
+                    </Tooltip>
+                    <Tooltip content="閉じる" focusTrigger="never" touchTrigger="none">
+                      <IconButton
+                        ref={closeSearchButton}
+                        label="閉じる"
+                        size="sm"
+                        icon={<img className="memo-search-icon" src={closeIcon} alt="" />}
+                        variant="secondary"
+                        onClick={closeSearch}
+                      />
+                    </Tooltip>
+                  </HStack>
+                  {isReplaceOpen && (
+                    <HStack className="memo-replace-controls" gap={1} vAlign="center" wrap="wrap">
+                      <TextInput
+                        ref={replaceInput}
+                        className="memo-replace-input"
+                        size="sm"
+                        label="置換後の文字列"
+                        isLabelHidden
+                        placeholder="置換後の文字列"
+                        value={replaceText}
+                        onChange={setReplaceText}
+                      />
+                      <Tooltip content="置換" focusTrigger="never" touchTrigger="none">
+                        <IconButton
+                          ref={replaceButton}
+                          label="置換"
+                          size="sm"
+                          icon={<img className="memo-search-icon" src={replaceIcon} alt="" />}
+                          variant="secondary"
+                          isDisabled={matches.length === 0 || replaceText === ""}
+                          onClick={replaceCurrentMatch}
+                        />
+                      </Tooltip>
+                      <Tooltip content="すべて置換" focusTrigger="never" touchTrigger="none">
+                        <IconButton
+                          ref={replaceAllButton}
+                          label="すべて置換"
+                          size="sm"
+                          icon={<img className="memo-search-icon" src={replaceAllIcon} alt="" />}
+                          variant="secondary"
+                          isDisabled={matches.length === 0 || replaceText === ""}
+                          onClick={replaceAllMatches}
+                        />
+                      </Tooltip>
+                    </HStack>
+                  )}
+                  <Tooltip
+                    content={isReplaceOpen ? "置換を閉じる" : "置換を開く"}
+                    focusTrigger="never"
+                    touchTrigger="none"
+                  >
                     <IconButton
                       ref={toggleReplaceButton}
+                      className="memo-replace-toggle"
                       label={isReplaceOpen ? "置換を閉じる" : "置換を開く"}
-                      tooltip={isReplaceOpen ? "置換を閉じる" : "置換を開く"}
+                      size="sm"
                       icon={
                         <img
                           className={`memo-search-icon${isReplaceOpen ? " memo-search-icon--expanded" : ""}`}
@@ -827,38 +878,7 @@ function App() {
                         }
                       }}
                     />
-                  </HStack>
-                  {isReplaceOpen && (
-                    <HStack className="memo-replace-controls" gap={1} vAlign="center" wrap="wrap">
-                      <TextInput
-                        ref={replaceInput}
-                        className="memo-replace-input"
-                        label="置換後の文字列"
-                        isLabelHidden
-                        placeholder="置換後の文字列"
-                        value={replaceText}
-                        onChange={setReplaceText}
-                      />
-                      <IconButton
-                        ref={replaceButton}
-                        label="置換"
-                        tooltip="置換"
-                        icon={<img className="memo-search-icon" src={replaceIcon} alt="" />}
-                        variant="secondary"
-                        isDisabled={matches.length === 0 || replaceText === ""}
-                        onClick={replaceCurrentMatch}
-                      />
-                      <IconButton
-                        ref={replaceAllButton}
-                        label="すべて置換"
-                        tooltip="すべて置換"
-                        icon={<img className="memo-search-icon" src={replaceAllIcon} alt="" />}
-                        variant="secondary"
-                        isDisabled={matches.length === 0 || replaceText === ""}
-                        onClick={replaceAllMatches}
-                      />
-                    </HStack>
-                  )}
+                  </Tooltip>
                 </VStack>
               )}
             </HStack>
