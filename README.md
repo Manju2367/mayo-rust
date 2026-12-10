@@ -1,7 +1,33 @@
-# Tauri + React + Typescript
+<div align="center">
 
-This template should help get you started developing with Tauri, React and Typescript in Vite.
+<img src="public/icon-bg-512.png" alt="Mayoのアイコン" width="128">
 
-## Recommended IDE Setup
+# Mayo
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+**マヨわずメモれる。**
+
+Windows 11向けのクイックメモアプリ。<br>
+ショートカットでさっと開いて、書いて、また作業に戻れる。
+
+[ダウンロード](https://github.com/Manju2367/mayo-rust/releases/latest) · [不具合を報告](https://github.com/Manju2367/mayo-rust/issues)
+
+</div>
+
+## キーボードショートカット
+
+| キー | 動作 |
+| --- | --- |
+| `Ctrl + Alt + M` | Mayoを表示／隠す |
+| `Ctrl + S` | メモを保存 |
+| `Ctrl + Shift + S` | メモを新規保存 |
+| `Ctrl + N` | 新しいメモを作成 |
+| `Ctrl + F` | 文字列を検索 |
+| `Ctrl + L` | メモ一覧と編集画面を切り替え |
+| `Esc` | 編集画面を隠す／一覧からメモに戻る |
+| `↑` / `↓`、`Enter` | 一覧でメモを選んで開く |
+| `D` / `Delete` | 選択中のメモを確認して削除 |
+| `Ctrl + Shift + D` | 選択中のメモを確認せず削除 |
+
+## インストール
+
+[最新リリース](https://github.com/Manju2367/mayo-rust/releases/latest)からWindows用インストーラー（`.exe`）をダウンロードして実行してください。
