@@ -710,7 +710,7 @@ function App() {
             <HStack gap={3} vAlign="center" justify="between">
               <HStack gap={2} vAlign="center">
                 <img className="mayo-logo" src="/icon-bg-512.png" alt="" />
-                <Text weight="semibold">Mayo</Text>
+                <Text type="large" weight="bold">Mayo</Text>
               </HStack>
               <HStack gap={2} vAlign="center">
                 {(availableUpdate !== null || isDebugUpdate || updateError !== "") && (
