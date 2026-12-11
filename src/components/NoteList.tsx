@@ -5,6 +5,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import NoteListLoading from "./NoteListLoading";
@@ -210,10 +211,12 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted }: NoteListProps) {
     {
       key: "actions",
       header: "操作",
-      width: pixel(96),
+      width: pixel(48),
       renderCell: (note) => (
-        <Button
+        <IconButton
           label="削除"
+          icon={<Text as="span" className="note-delete-icon" />}
+          className="note-delete-button"
           variant="destructive"
           size="sm"
           tabIndex={-1}

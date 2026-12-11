@@ -251,3 +251,19 @@ html[data-theme="dark"] .memo-search-icon {
 .note-list-panel tbody tr[data-selected] {
   background-color: var(--color-accent-muted);
 }
+
+.note-delete-button {
+  visibility: hidden;
+}
+
+.note-list-panel tbody tr:focus-within .note-delete-button {
+  visibility: visible;
+}
+
+.note-delete-icon {
+  display: inline-block;
+  width: 1.125em;
+  height: 1.125em;
+  background-color: var(--color-text-error);
+  mask: url("./assets/trash.svg") center / contain no-repeat;
+}
