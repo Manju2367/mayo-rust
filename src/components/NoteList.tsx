@@ -221,7 +221,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }
       renderCell: (note) => (
         <IconButton
           label="削除"
-          icon={<Text as="span" className="note-delete-icon" />}
+          icon={<Text as="span" className="note-delete-icon">{null}</Text>}
           className="note-delete-button"
           variant="destructive"
           size="sm"
