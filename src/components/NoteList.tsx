@@ -36,6 +36,7 @@ interface NoteListProps {
   onOpenNote: (note: NoteDocument) => void;
   onCreateNew: () => void;
   onNoteDeleted: (filename: string) => void;
+  onDialogOpenChange: (isOpen: boolean) => void;
 }
 
 type SortKey = "filename" | "updatedAt";
@@ -54,7 +55,7 @@ function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
 
-function NoteList({ onOpenNote, onCreateNew, onNoteDeleted }: NoteListProps) {
+function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }: NoteListProps) {
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -65,6 +66,11 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted }: NoteListProps) {
   const [deleteError, setDeleteError] = useState("");
   const [selectedFilename, setSelectedFilename] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    onDialogOpenChange(pendingDelete !== null);
+    return () => onDialogOpenChange(false);
+  }, [onDialogOpenChange, pendingDelete]);
 
   const loadNotes = useCallback(async () => {
     setIsLoading(true);

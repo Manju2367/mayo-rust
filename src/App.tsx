@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
@@ -125,6 +125,10 @@ function App() {
   const isReplaceOpenRef = useRef(isReplaceOpen);
   const isQuitDialogOpenRef = useRef(false);
   const isDialogOpenRef = useRef(false);
+  const isListDialogOpenRef = useRef(false);
+  const onListDialogOpenChange = useCallback((isOpen: boolean) => {
+    isListDialogOpenRef.current = isOpen;
+  }, []);
   const allowQuitRef = useRef(false);
   const trayQuitRef = useRef(false);
   const installUpdateAfterQuitRef = useRef(false);
@@ -423,7 +427,8 @@ function App() {
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
-      if (event.isComposing || isDialogOpenRef.current) return;
+      const hasOpenDialog = document.querySelector("dialog[open]") !== null;
+      if (event.isComposing || isDialogOpenRef.current || isListDialogOpenRef.current || hasOpenDialog) return;
       const key = event.key.toLowerCase();
       const hasModifier = event.ctrlKey || event.metaKey;
       if (hasModifier && !event.altKey && !event.shiftKey && key === "f") {
@@ -459,7 +464,6 @@ function App() {
         event.preventDefault();
         shortcutActionsRef.current.toggleList();
       } else if (event.key === "Escape" && !hasModifier && !event.altKey && !event.shiftKey) {
-        if (isDialogOpenRef.current) return;
         event.preventDefault();
         shortcutActionsRef.current.escape();
       }
@@ -938,6 +942,7 @@ function App() {
               onOpenNote={requestOpenNote}
               onCreateNew={requestNewMemo}
               onNoteDeleted={handleNoteDeleted}
+              onDialogOpenChange={onListDialogOpenChange}
             />
           </Suspense>
         )}
