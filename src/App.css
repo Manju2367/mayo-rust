@@ -256,7 +256,7 @@ html[data-theme="dark"] .memo-search-icon {
   visibility: hidden;
 }
 
-.note-list-panel tbody tr:focus-within .note-delete-button {
+.note-list-panel tbody tr:is(:focus-within, :hover) .note-delete-button {
   visibility: visible;
 }
 
