@@ -104,6 +104,8 @@
 }
 
 .memo-search-count {
+  flex: 0 0 5em;
+  text-align: left;
   white-space: nowrap;
 }
 

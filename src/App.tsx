@@ -796,11 +796,9 @@ function App() {
                       onEnter={() => moveSearchMatch(1)}
                     />
                     <Text className="memo-search-count" color="secondary" aria-live="polite">
-                      {searchQuery === ""
-                        ? ""
-                        : matches.length === 0
-                          ? "一致なし"
-                          : `${selectedMatchIndex + 1} / ${matches.length}`}
+                      {matches.length === 0
+                        ? "一致なし"
+                        : `${selectedMatchIndex + 1} / ${matches.length}`}
                     </Text>
                     <Tooltip content="前へ" focusTrigger="never" touchTrigger="none">
                       <IconButton
