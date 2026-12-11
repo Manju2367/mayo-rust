@@ -944,7 +944,7 @@ function App() {
         <HStack className="app-footer" justify="between" vAlign="center" wrap="wrap">
           <Text color="secondary">
             {currentPage === "memo" ? (
-              <> <kbd>Ctrl+F</kbd> 検索　|　<kbd>Ctrl+S</kbd> 保存　|　<kbd>Ctrl+Shift+S</kbd> 新規メモ保存　|　<kbd>Ctrl+N</kbd> 新規 </>
+              <> <kbd>Ctrl+S</kbd> 保存　|　<kbd>Ctrl+Shift+S</kbd> 新規メモ保存　|　<kbd>Ctrl+N</kbd> 新規　|　<kbd>Ctrl+F</kbd> 検索 </>
             ) : (
               <><kbd>↑</kbd><kbd>↓</kbd> 選択　|　<kbd>Enter</kbd> 開く　|　<kbd>D</kbd> 削除　|　<kbd>Ctrl+Shift+D</kbd> 即時削除</>
             )}
