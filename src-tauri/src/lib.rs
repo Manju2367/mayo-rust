@@ -3,7 +3,7 @@ mod settings;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, Position, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -34,6 +34,19 @@ pub fn run() {
             app.global_shortcut().register("CommandOrControl+Alt+M")?;
             if let Some(window) = app.get_webview_window("main") {
                 window.set_fullscreen(true)?;
+
+                let window_clone = window.clone();
+                window_clone.on_window_event(move |e| {
+                    if let WindowEvent::Moved(_) = e {
+                        if let (Ok(Some(primary_monitor)), Ok(Some(current_monitor))) = (window.primary_monitor(), window.current_monitor()) {
+                            if primary_monitor.position() != current_monitor.position() {
+                                let _ = window.set_fullscreen(false);
+                                let _ = window.set_position(Position::Physical(*primary_monitor.position()));
+                                let _ = window.set_fullscreen(true);
+                            }
+                        }
+                    }
+                });
             }
 
             let quit = MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?;
