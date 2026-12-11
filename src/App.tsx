@@ -431,7 +431,14 @@ function App() {
       if (event.isComposing || isDialogOpenRef.current || isListDialogOpenRef.current || hasOpenDialog) return;
       const key = event.key.toLowerCase();
       const hasModifier = event.ctrlKey || event.metaKey;
-      if (hasModifier && !event.altKey && !event.shiftKey && key === "f") {
+      if (hasModifier && !event.altKey && !event.shiftKey && key === "z"
+        && (document.activeElement === replaceButton.current || document.activeElement === replaceAllButton.current)) {
+        event.preventDefault();
+        const undoFocusTarget = document.activeElement;
+        memoInput.current?.focus();
+        document.execCommand("undo");
+        if (undoFocusTarget instanceof HTMLElement) undoFocusTarget.focus();
+      } else if (hasModifier && !event.altKey && !event.shiftKey && key === "f") {
         if (currentPageRef.current !== "memo") return;
         event.preventDefault();
         shortcutActionsRef.current.find();
@@ -670,10 +677,23 @@ function App() {
     setActiveMatchIndex((index) => (index + direction + matches.length) % matches.length);
   }
 
+  /** Replaces the selected editor text through the browser edit history. */
+  function insertMemoText(start: number, end: number, text: string) {
+    const input = memoInput.current;
+    if (!input) return false;
+    const previousFocus = document.activeElement;
+    input.focus();
+    input.setSelectionRange(start, end);
+    const inserted = document.execCommand("insertText", false, text);
+    if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    return inserted;
+  }
+
   /** Replaces the active match with the non-empty replacement text. */
   function replaceCurrentMatch() {
     const match = matches[selectedMatchIndex];
     if (!match || replaceText === "") return;
+    if (!insertMemoText(match.start, match.end, replaceText)) return;
     const nextMemo = `${memo.slice(0, match.start)}${replaceText}${memo.slice(match.end)}`;
     const nextMatches = findMatches(nextMemo, searchQuery);
     const nextMatch = matches[selectedMatchIndex + 1];
@@ -681,8 +701,6 @@ function App() {
       ? nextMatch.start + replaceText.length - (match.end - match.start)
       : matches[0]?.start;
     const nextIndex = nextMatches.findIndex((next) => next.start === nextMatchStart);
-    setMemo(nextMemo);
-    setSaveStatus("");
     setActiveMatchIndex(nextIndex === -1 ? 0 : nextIndex);
   }
 
@@ -691,8 +709,7 @@ function App() {
     if (matches.length === 0 || replaceText === "") return;
     const escapedQuery = searchQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const nextMemo = memo.replace(new RegExp(escapedQuery, "giu"), () => replaceText);
-    setMemo(nextMemo);
-    setSaveStatus("");
+    if (!insertMemoText(0, memo.length, nextMemo)) return;
     setActiveMatchIndex(0);
   }
 
