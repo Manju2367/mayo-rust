@@ -1,7 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { listen } from "@tauri-apps/api/event";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -15,13 +14,13 @@ import { mayoTheme } from "./themes/mayo.js";
 import lightIcon from "./assets/light.svg";
 import darkIcon from "./assets/dark.svg";
 import NoteListLoading from "./components/NoteListLoading";
-import { getErrorMessage } from "./errors";
-import { exitApp } from "./api";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useThemeMode } from "./hooks/useThemeMode";
 import { renderSearchHighlights } from "./search";
 import { useMemoSearch } from "./hooks/useMemoSearch";
 import { useMemoDocument } from "./hooks/useMemoDocument";
+import { useWindowLifecycle } from "./hooks/useWindowLifecycle";
+import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import SearchToolbar from "./components/SearchToolbar";
 import "./App.css";
 
@@ -47,8 +46,6 @@ function App() {
     confirmPendingAction,
     cancelPendingAction,
   } = useMemoDocument({ memoInput, onShowMemo: () => setCurrentPage("memo") });
-  const [isQuitDialogOpen, setIsQuitDialogOpen] = useState(false);
-  const [quitError, setQuitError] = useState("");
   const {
     availableUpdate,
     isDebugUpdate,
@@ -64,237 +61,57 @@ function App() {
   const memoEditorRef = useRef<HTMLElement>(null);
   const highlightLayerRef = useRef<HTMLElement>(null);
   const search = useMemoSearch(memo, { memoInput, memoEditor: memoEditorRef, highlightLayer: highlightLayerRef });
-  const isDirtyRef = useRef(false);
-  const currentPageRef = useRef(currentPage);
-  const isQuitDialogOpenRef = useRef(false);
-  const isDialogOpenRef = useRef(false);
-  const isListDialogOpenRef = useRef(false);
-  const onListDialogOpenChange = useCallback((isOpen: boolean) => {
-    isListDialogOpenRef.current = isOpen;
-  }, []);
-  const allowQuitRef = useRef(false);
-  const trayQuitRef = useRef(false);
-  const shortcutActionsRef = useRef({
-    save: () => {},
-    saveAsNew: () => {},
-    create: () => {},
-    toggleList: () => {},
-    find: () => {},
-    escape: () => {},
-  });
+
   useEffect(() => {
     if (currentPage === "list") search.hideSearch();
   }, [currentPage]);
+  const {
+    isQuitDialogOpen,
+    quitError,
+    isDialogOpenRef,
+    isListDialogOpenRef,
+    onListDialogOpenChange,
+    saveAndQuit,
+    discardAndQuit,
+    cancelQuit,
+    installUpdate,
+  } = useWindowLifecycle({
+    memoInput,
+    currentPage,
+    isDirty,
+    hasPendingAction: pendingAction !== null,
+    saveMemo,
+    prepareInstall,
+    installIfPending,
+    cancelPendingInstall,
+  });
 
-  useEffect(() => {
-    isDirtyRef.current = isDirty;
-    currentPageRef.current = currentPage;
-    isQuitDialogOpenRef.current = isQuitDialogOpen;
-    isDialogOpenRef.current = isQuitDialogOpen || pendingAction !== null;
-  }, [currentPage, isDirty, isQuitDialogOpen, pendingAction]);
-
-  useEffect(() => {
-    if (!document.hasFocus()) return;
-    if (currentPage === "memo" && !isQuitDialogOpen) memoInput.current?.focus();
-    if (currentPage === "list") document.getElementById("note-list-panel")?.focus();
-  }, [currentPage, isQuitDialogOpen]);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-
-    const appWindow = getCurrentWindow();
-    let disposed = false;
-    let unlistenFocus: (() => void) | undefined;
-    let unlistenClose: (() => void) | undefined;
-    let unlistenTrayQuit: (() => void) | undefined;
-    let unlistenWindowShown: (() => void) | undefined;
-
-    function focusCurrentPage() {
-      requestAnimationFrame(() => {
-        if (isQuitDialogOpenRef.current) return;
-        if (currentPageRef.current === "memo") {
+  useKeyboardShortcuts({
+    currentPage,
+    isDialogOpenRef,
+    isListDialogOpenRef,
+    onSearchKeyDown: search.handleSearchKeyDown,
+    actions: {
+      save: () => void saveMemo(),
+      saveAsNew: () => void saveMemoAsNew(),
+      create: requestNewMemo,
+      toggleList: () => setCurrentPage((page) => page === "memo" ? "list" : "memo"),
+      find: () => {
+        if (currentPage !== "memo") return;
+        search.openSearch();
+      },
+      escape: () => {
+        if (search.isSearchOpen) {
+          search.closeSearch();
+        } else if (currentPage === "list") {
+          setCurrentPage("memo");
           memoInput.current?.focus();
-        } else {
-          document.getElementById("note-list-panel")?.focus();
+        } else if (isTauri()) {
+          void getCurrentWindow().hide();
         }
-      });
-    }
-
-    function focusShownWindow() {
-      focusCurrentPage();
-    }
-
-    void listen("window-shown", focusShownWindow).then((stopListening) => {
-      if (disposed) stopListening();
-      else unlistenWindowShown = stopListening;
-    });
-
-    void appWindow.isFocused().then((focused) => {
-      if (focused) focusCurrentPage();
-    });
-
-    void listen("tray-quit-request", () => {
-      trayQuitRef.current = true;
-      void appWindow.show();
-      void appWindow.setFocus();
-      if (isDirtyRef.current) {
-        setQuitError("");
-        setIsQuitDialogOpen(true);
-      } else {
-        void exitApp().catch((error: unknown) => {
-          setQuitError(getErrorMessage(error, "アプリを終了できませんでした。"));
-          setIsQuitDialogOpen(true);
-        });
-      }
-    }).then((stopListening) => {
-      if (disposed) stopListening();
-      else unlistenTrayQuit = stopListening;
-    });
-
-    void appWindow
-      .onFocusChanged(({ payload: focused }) => {
-        if (!focused) {
-          void appWindow.hide();
-          return;
-        }
-        focusCurrentPage();
-      })
-      .then((stopListening) => {
-        if (disposed) stopListening();
-        else unlistenFocus = stopListening;
-      });
-
-    void appWindow
-      .onCloseRequested((event) => {
-        if (allowQuitRef.current || !isDirtyRef.current) return;
-        event.preventDefault();
-        setQuitError("");
-        setIsQuitDialogOpen(true);
-      })
-      .then((stopListening) => {
-        if (disposed) stopListening();
-        else unlistenClose = stopListening;
-      });
-
-    return () => {
-      disposed = true;
-      unlistenFocus?.();
-      unlistenClose?.();
-      unlistenTrayQuit?.();
-      unlistenWindowShown?.();
-    };
-  }, []);
-
-  shortcutActionsRef.current = {
-    save: () => void saveMemo(),
-    saveAsNew: () => void saveMemoAsNew(),
-    create: requestNewMemo,
-    toggleList: () => setCurrentPage((page) => page === "memo" ? "list" : "memo"),
-    find: () => {
-      if (currentPageRef.current !== "memo") return;
-      search.openSearch();
+      },
     },
-    escape: () => {
-      if (search.isSearchOpen) {
-        search.closeSearch();
-      } else if (currentPageRef.current === "list") {
-        setCurrentPage("memo");
-        memoInput.current?.focus();
-      } else if (isTauri()) {
-        void getCurrentWindow().hide();
-      }
-    },
-  };
-
-  useEffect(() => {
-    function handleShortcut(event: KeyboardEvent) {
-      const hasOpenDialog = document.querySelector("dialog[open]") !== null;
-      if (event.isComposing || isDialogOpenRef.current || isListDialogOpenRef.current || hasOpenDialog) return;
-      const key = event.key.toLowerCase();
-      const hasModifier = event.ctrlKey || event.metaKey;
-      if (currentPageRef.current === "memo" && search.handleSearchKeyDown(event)) {
-        return;
-      } else if (hasModifier && !event.altKey && !event.shiftKey && key === "f") {
-        if (currentPageRef.current !== "memo") return;
-        event.preventDefault();
-        shortcutActionsRef.current.find();
-      } else if (hasModifier && !event.altKey && event.shiftKey && key === "s") {
-        event.preventDefault();
-        shortcutActionsRef.current.saveAsNew();
-      } else if (hasModifier && !event.altKey && !event.shiftKey && key === "s") {
-        event.preventDefault();
-        shortcutActionsRef.current.save();
-      } else if (hasModifier && !event.altKey && !event.shiftKey && key === "n") {
-        event.preventDefault();
-        shortcutActionsRef.current.create();
-      } else if (hasModifier && !event.altKey && !event.shiftKey && key === "l") {
-        event.preventDefault();
-        shortcutActionsRef.current.toggleList();
-      } else if (event.key === "Escape" && !hasModifier && !event.altKey && !event.shiftKey) {
-        event.preventDefault();
-        shortcutActionsRef.current.escape();
-      }
-    }
-
-    window.addEventListener("keydown", handleShortcut, true);
-    return () => window.removeEventListener("keydown", handleShortcut, true);
-  }, []);
-
-  /** 未保存のメモを保存してからアプリを閉じます。 */
-  async function saveAndQuit() {
-    setQuitError("");
-    if (!(await saveMemo())) {
-      setQuitError("保存失敗");
-      return;
-    }
-    await closeApp();
-  }
-
-  /** 未保存内容を破棄してアプリを閉じます。 */
-  async function discardAndQuit() {
-    setQuitError("");
-    await closeApp();
-  }
-
-  async function closeApp() {
-    const installResult = await installIfPending();
-    if (installResult.attempted) {
-      if (installResult.error) setQuitError(installResult.error);
-      return;
-    }
-    if (trayQuitRef.current) {
-      try {
-        await exitApp();
-      } catch (error) {
-        setQuitError(getErrorMessage(error, "アプリを終了できませんでした。"));
-      }
-      return;
-    }
-    allowQuitRef.current = true;
-    try {
-      await getCurrentWindow().close();
-    } catch (error) {
-      allowQuitRef.current = false;
-      setQuitError(getErrorMessage(error, "アプリを終了できませんでした。"));
-    }
-  }
-
-  function cancelQuit() {
-    cancelPendingInstall();
-    trayQuitRef.current = false;
-    setIsQuitDialogOpen(false);
-    setQuitError("");
-  }
-
-  async function installUpdate() {
-    const result = await prepareInstall(isDirty);
-    if (result === "needs-confirmation") {
-      setQuitError("");
-      setIsQuitDialogOpen(true);
-    } else if (result === "ready") {
-      await closeApp();
-    }
-  }
+  });
 
   return (
     <Theme theme={mayoTheme} mode={themeMode}>

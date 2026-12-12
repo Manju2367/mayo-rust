@@ -1,0 +1,73 @@
+import { useEffect, useRef, type RefObject } from "react";
+
+interface ShortcutActions {
+  save: () => void;
+  saveAsNew: () => void;
+  create: () => void;
+  toggleList: () => void;
+  find: () => void;
+  escape: () => void;
+}
+
+interface KeyboardShortcutsOptions {
+  actions: ShortcutActions;
+  currentPage: "memo" | "list";
+  /** ダイアログ表示中はショートカットを無効化するためのrefです。 */
+  isDialogOpenRef: RefObject<boolean>;
+  isListDialogOpenRef: RefObject<boolean>;
+  /** 検索バー表示中のキー操作。処理したら true を返します。 */
+  onSearchKeyDown: (event: KeyboardEvent) => boolean;
+}
+
+/**
+ * アプリ全体のキーボードショートカットをまとめたフックです。
+ * 最新のアクションをref経由で呼ぶことで、リスナーは一度だけ登録します。
+ */
+export function useKeyboardShortcuts({
+  actions,
+  currentPage,
+  isDialogOpenRef,
+  isListDialogOpenRef,
+  onSearchKeyDown,
+}: KeyboardShortcutsOptions) {
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
+  const onSearchKeyDownRef = useRef(onSearchKeyDown);
+  onSearchKeyDownRef.current = onSearchKeyDown;
+
+  useEffect(() => {
+    function handleShortcut(event: KeyboardEvent) {
+      const hasOpenDialog = document.querySelector("dialog[open]") !== null;
+      if (event.isComposing || isDialogOpenRef.current || isListDialogOpenRef.current || hasOpenDialog) return;
+      const key = event.key.toLowerCase();
+      const hasModifier = event.ctrlKey || event.metaKey;
+      if (currentPageRef.current === "memo" && onSearchKeyDownRef.current(event)) {
+        return;
+      } else if (hasModifier && !event.altKey && !event.shiftKey && key === "f") {
+        if (currentPageRef.current !== "memo") return;
+        event.preventDefault();
+        actionsRef.current.find();
+      } else if (hasModifier && !event.altKey && event.shiftKey && key === "s") {
+        event.preventDefault();
+        actionsRef.current.saveAsNew();
+      } else if (hasModifier && !event.altKey && !event.shiftKey && key === "s") {
+        event.preventDefault();
+        actionsRef.current.save();
+      } else if (hasModifier && !event.altKey && !event.shiftKey && key === "n") {
+        event.preventDefault();
+        actionsRef.current.create();
+      } else if (hasModifier && !event.altKey && !event.shiftKey && key === "l") {
+        event.preventDefault();
+        actionsRef.current.toggleList();
+      } else if (event.key === "Escape" && !hasModifier && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        actionsRef.current.escape();
+      }
+    }
+
+    window.addEventListener("keydown", handleShortcut, true);
+    return () => window.removeEventListener("keydown", handleShortcut, true);
+  }, [isDialogOpenRef, isListDialogOpenRef]);
+}
