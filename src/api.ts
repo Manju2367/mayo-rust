@@ -1,0 +1,60 @@
+import { invoke } from "@tauri-apps/api/core";
+
+/** Rust側の `NoteDocument` に対応する、開いたメモの内容です。 */
+export interface NoteDocument {
+  filename: string;
+  content: string;
+}
+
+/** Rust側の `NoteSummary` に対応する、メモ一覧の1件です。 */
+export interface NoteSummary {
+  filename: string;
+  updatedAt: number;
+}
+
+export type ThemeMode = "light" | "dark";
+
+/** メモを保存し、保存後のファイル名を返します。 */
+export function saveNote(note: string, currentFilename: string | null): Promise<string> {
+  return invoke<string>("save_note", { note, currentFilename });
+}
+
+/** メモを新しいファイルとして保存し、保存したファイル名を返します。 */
+export function saveNoteAsNew(note: string, currentFilename: string | null): Promise<string> {
+  return invoke<string>("save_note_as_new", { note, currentFilename });
+}
+
+/** 更新日時の新しい順でメモ一覧を返します。 */
+export function listNotes(): Promise<NoteSummary[]> {
+  return invoke<NoteSummary[]>("list_notes");
+}
+
+/** 指定したファイル名のメモを読み込みます。 */
+export function openNote(filename: string): Promise<NoteDocument> {
+  return invoke<NoteDocument>("open_note", { filename });
+}
+
+/** 指定したファイル名のメモを削除します。 */
+export function deleteNote(filename: string): Promise<void> {
+  return invoke("delete_note", { filename });
+}
+
+/** 保存されているテーマモードを返します。 */
+export function loadThemeMode(): Promise<ThemeMode> {
+  return invoke<ThemeMode>("load_theme_mode");
+}
+
+/** テーマモードを保存します。 */
+export function saveThemeMode(mode: ThemeMode): Promise<void> {
+  return invoke("save_theme_mode", { mode });
+}
+
+/** 起動引数に `--debug-update` が含まれているかを返します。 */
+export function isDebugUpdateRequested(): Promise<boolean> {
+  return invoke<boolean>("debug_update_requested");
+}
+
+/** アプリを終了します。 */
+export function exitApp(): Promise<void> {
+  return invoke("exit_app");
+}

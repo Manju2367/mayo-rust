@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -10,6 +9,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import NoteListLoading from "./NoteListLoading";
 import { getErrorMessage } from "../errors";
+import { deleteNote, listNotes, openNote, type NoteDocument, type NoteSummary } from "../api";
 import {
   pixel,
   proportional,
@@ -19,18 +19,8 @@ import {
   useTableSortableState,
 } from "@astryxdesign/core/Table";
 
-interface NoteSummary extends Record<string, unknown> {
-  filename: string;
-  updatedAt: number;
-}
-
-interface NoteTableRow extends NoteSummary {
+interface NoteTableRow extends NoteSummary, Record<string, unknown> {
   actions: string;
-}
-
-interface NoteDocument {
-  filename: string;
-  content: string;
 }
 
 interface NoteListProps {
@@ -73,7 +63,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }
     setIsLoading(true);
     setLoadError("");
     try {
-      setNotes(await invoke<NoteSummary[]>("list_notes"));
+      setNotes(await listNotes());
     } catch (error) {
       setLoadError(getErrorMessage(error, "メモ一覧を読み込めませんでした。"));
     } finally {
@@ -154,13 +144,13 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }
     button?.focus();
   }
 
-  const openNote = useCallback(async (note: NoteSummary) => {
+  const handleOpenNote = useCallback(async (note: NoteSummary) => {
     if (openingFilename) return;
 
     setOpeningFilename(note.filename);
     setOpenError("");
     try {
-      const document = await invoke<NoteDocument>("open_note", { filename: note.filename });
+      const document = await openNote(note.filename);
       setOpeningFilename(null);
       onOpenNote(document);
     } catch (error) {
@@ -191,7 +181,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }
           isDisabled={openingFilename !== null}
           isLoading={openingFilename === note.filename}
           onFocus={() => setSelectedFilename(note.filename)}
-          onClick={() => void openNote(note)}
+          onClick={() => void handleOpenNote(note)}
         />
       ),
     },
@@ -207,7 +197,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }
           tabIndex={0}
           isDisabled={openingFilename !== null}
           onFocus={() => setSelectedFilename(note.filename)}
-          onClick={() => void openNote(note)}
+          onClick={() => void handleOpenNote(note)}
         />
       ),
     },
@@ -228,7 +218,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }
         />
       ),
     },
-  ], [isDeleting, openNote, openingFilename, requestDelete]);
+  ], [isDeleting, handleOpenNote, openingFilename, requestDelete]);
 
   async function deletePendingNote() {
     if (!pendingDelete || isDeleting) return;
@@ -237,7 +227,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }
     setIsDeleting(true);
     setDeleteError("");
     try {
-      await invoke("delete_note", { filename: note.filename });
+      await deleteNote(note.filename);
       const remaining = sortedData.filter((item) => item.filename !== note.filename);
       setNotes((currentNotes) => currentNotes.filter((item) => item.filename !== note.filename));
       onNoteDeleted(note.filename);
@@ -255,7 +245,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }
     setIsDeleting(true);
     setDeleteError("");
     try {
-      await invoke("delete_note", { filename: note.filename });
+      await deleteNote(note.filename);
       const remaining = sortedData.filter((item) => item.filename !== note.filename);
       setNotes((currentNotes) => currentNotes.filter((item) => item.filename !== note.filename));
       onNoteDeleted(note.filename);
@@ -288,7 +278,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }
     if (!selected) return;
     if (event.key === "Enter" && rowButton?.closest("tbody")) {
       event.preventDefault();
-      void openNote(selected);
+      void handleOpenNote(selected);
     } else if ((event.key.toLowerCase() === "d" && !event.ctrlKey && !event.metaKey) || event.key === "Delete") {
       event.preventDefault();
       requestDelete(selected);

@@ -5,11 +5,8 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
+import type { NoteDocument } from "../api";
 
-interface NoteDocument {
-  filename: string;
-  content: string;
-}
 
 export type PendingAction = { type: "open"; note: NoteDocument } | { type: "new" };
 

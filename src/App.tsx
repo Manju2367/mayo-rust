@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { check, type Update } from "@tauri-apps/plugin-updater";
@@ -27,6 +27,17 @@ import replaceAllIcon from "./assets/replaceAll.svg";
 import NoteListLoading from "./components/NoteListLoading";
 import type { PendingAction } from "./components/AppDialogs";
 import { getErrorMessage } from "./errors";
+import {
+  exitApp,
+  isDebugUpdateRequested,
+  loadThemeMode,
+  saveNote,
+  saveNoteAsNew,
+  saveThemeMode,
+  type NoteDocument,
+  type ThemeMode,
+} from "./api";
+import { findMatches, renderSearchHighlights } from "./search";
 import "./App.css";
 
 const AppDialogs = lazy(() => import("./components/AppDialogs"));
@@ -48,45 +59,6 @@ function randomMemoPlaceholder() {
   return memoPlaceholders[Math.floor(Math.random() * memoPlaceholders.length)];
 }
 
-/** Returns the UTF-16 ranges of case-insensitive matches in the memo text. */
-function findMatches(text: string, query: string) {
-  if (query === "") return [];
-  const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const matcher = new RegExp(escapedQuery, "giu");
-  return Array.from(text.matchAll(matcher), (match) => ({
-    start: match.index ?? 0,
-    end: (match.index ?? 0) + match[0].length,
-  }));
-}
-
-/** Renders matching text ranges as marks while preserving the memo's whitespace. */
-function renderSearchHighlights(
-  text: string,
-  matches: Array<{ start: number; end: number }>,
-  activeMatchIndex: number,
-): ReactNode {
-  const parts: ReactNode[] = [];
-  let previousEnd = 0;
-
-  matches.forEach((match, index) => {
-    if (match.start > previousEnd) parts.push(text.slice(previousEnd, match.start));
-    parts.push(
-      <mark className="memo-search-highlight" data-active={index === activeMatchIndex} key={match.start}>
-        {text.slice(match.start, match.end)}
-      </mark>,
-    );
-    previousEnd = match.end;
-  });
-
-  if (previousEnd < text.length) parts.push(text.slice(previousEnd));
-  return parts;
-}
-
-interface NoteDocument {
-  filename: string;
-  content: string;
-}
-
 function App() {
   const [memoPlaceholder, setMemoPlaceholder] = useState<string>(memoPlaceholders[0]);
   const [memo, setMemo] = useState("");
@@ -94,7 +66,7 @@ function App() {
   const [filename, setFilename] = useState<string | null>(null);
   const showToast = useToast();
   const [isSaving, setIsSaving] = useState(false);
-  const [themeMode, setThemeMode] = useState<"light" | "dark">("light");
+  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isReplaceOpen, setIsReplaceOpen] = useState(false);
@@ -221,7 +193,7 @@ function App() {
   }, [currentPage]);
 
   useEffect(() => {
-    void invoke<"light" | "dark">("load_theme_mode")
+    void loadThemeMode()
       .then(setThemeMode)
       .catch((error: unknown) => console.error("テーマ設定を読み込めませんでした。", error));
   }, []);
@@ -233,7 +205,7 @@ function App() {
     let updateToClose: Update | null = null;
     let debugProgressTimer: number | undefined;
     void (async () => {
-      const debugUpdateRequested = await invoke<boolean>("debug_update_requested");
+      const debugUpdateRequested = await isDebugUpdateRequested();
       if (disposed) return;
       if (debugUpdateRequested) {
         setIsDebugUpdate(true);
@@ -294,10 +266,10 @@ function App() {
     };
   }, []);
 
-  async function changeThemeMode(mode: "light" | "dark") {
+  async function changeThemeMode(mode: ThemeMode) {
     setThemeMode(mode);
     try {
-      await invoke("save_theme_mode", { mode });
+      await saveThemeMode(mode);
     } catch (error) {
       console.error("テーマ設定を保存できませんでした。", error);
     }
@@ -358,7 +330,7 @@ function App() {
         setQuitError("");
         setIsQuitDialogOpen(true);
       } else {
-        void invoke("exit_app").catch((error: unknown) => {
+        void exitApp().catch((error: unknown) => {
           setQuitError(getErrorMessage(error, "アプリを終了できませんでした。"));
           setIsQuitDialogOpen(true);
         });
@@ -490,10 +462,7 @@ function App() {
     setIsSaving(true);
 
     try {
-      const savedFilename = await invoke<string>("save_note", {
-        note: content,
-        currentFilename: filename,
-      });
+      const savedFilename = await saveNote(content, filename);
       const hasMoreChanges = memoInput.current?.value !== content;
       setFilename(savedFilename);
       setSavedMemo(content);
@@ -519,10 +488,7 @@ function App() {
     setIsSaving(true);
 
     try {
-      const savedFilename = await invoke<string>("save_note_as_new", {
-        note: content,
-        currentFilename: filename,
-      });
+      const savedFilename = await saveNoteAsNew(content, filename);
       const hasMoreChanges = memoInput.current?.value !== content;
       setFilename(savedFilename);
       setSavedMemo(content);
@@ -619,7 +585,7 @@ function App() {
     }
     if (trayQuitRef.current) {
       try {
-        await invoke("exit_app");
+        await exitApp();
       } catch (error) {
         setQuitError(getErrorMessage(error, "アプリを終了できませんでした。"));
       }
