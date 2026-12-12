@@ -13,6 +13,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
+import { useToast } from "@astryxdesign/core/Toast";
 import { Theme } from "@astryxdesign/core/theme";
 import { VStack } from "@astryxdesign/core/VStack";
 import { mayoTheme } from "./themes/mayo.js";
@@ -86,17 +87,12 @@ interface NoteDocument {
   content: string;
 }
 
-interface SaveStatus {
-  kind: "info" | "error";
-  message: string;
-}
-
 function App() {
   const [memoPlaceholder, setMemoPlaceholder] = useState<string>(memoPlaceholders[0]);
   const [memo, setMemo] = useState("");
   const [savedMemo, setSavedMemo] = useState("");
   const [filename, setFilename] = useState<string | null>(null);
-  const [saveStatus, setSaveStatus] = useState<SaveStatus | null>(null);
+  const showToast = useToast();
   const [isSaving, setIsSaving] = useState(false);
   const [themeMode, setThemeMode] = useState<"light" | "dark">("light");
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
@@ -492,7 +488,6 @@ function App() {
 
     const content = memo;
     setIsSaving(true);
-    setSaveStatus({ kind: "info", message: "保存中…" });
 
     try {
       const savedFilename = await invoke<string>("save_note", {
@@ -502,13 +497,13 @@ function App() {
       const hasMoreChanges = memoInput.current?.value !== content;
       setFilename(savedFilename);
       setSavedMemo(content);
-      setSaveStatus({
-        kind: "info",
-        message: hasMoreChanges ? "保存完了 続きの変更は未保存" : "保存完了",
-      });
       return !hasMoreChanges;
     } catch (error) {
-      setSaveStatus({ kind: "error", message: getErrorMessage(error, "メモの保存に失敗") });
+      showToast({
+        type: "error",
+        body: getErrorMessage(error, "メモの保存に失敗"),
+        uniqueID: "save-error",
+      });
       return false;
     } finally {
       setIsSaving(false);
@@ -522,7 +517,6 @@ function App() {
 
     const content = memo;
     setIsSaving(true);
-    setSaveStatus({ kind: "info", message: "新しいメモを保存中…" });
 
     try {
       const savedFilename = await invoke<string>("save_note_as_new", {
@@ -532,17 +526,12 @@ function App() {
       const hasMoreChanges = memoInput.current?.value !== content;
       setFilename(savedFilename);
       setSavedMemo(content);
-      setSaveStatus({
-        kind: "info",
-        message: hasMoreChanges
-          ? "新規保存完了 続きの変更は未保存"
-          : "新規保存完了",
-      });
       return !hasMoreChanges;
     } catch (error) {
-      setSaveStatus({
-        kind: "error",
-        message: getErrorMessage(error, "新規保存失敗"),
+      showToast({
+        type: "error",
+        body: getErrorMessage(error, "新規保存失敗"),
+        uniqueID: "save-error",
       });
       return false;
     } finally {
@@ -556,7 +545,6 @@ function App() {
     setSavedMemo("");
     setFilename(null);
     setMemoPlaceholder(randomMemoPlaceholder());
-    setSaveStatus(null);
     setPendingAction(null);
     setCurrentPage("memo");
     memoInput.current?.focus();
@@ -585,7 +573,6 @@ function App() {
     setMemo(note.content);
     setSavedMemo(note.content);
     setFilename(note.filename);
-    setSaveStatus(null);
     setPendingAction(null);
     setCurrentPage("memo");
   }
@@ -595,7 +582,6 @@ function App() {
     setMemo("");
     setFilename(null);
     setSavedMemo("");
-    setSaveStatus({ kind: "info", message: "削除完了" });
   }
 
   function confirmPendingAction() {
@@ -793,15 +779,6 @@ function App() {
                 {isDirty
                   ? <Badge label="＊ 未保存" variant="red" />
                   : filename && <Badge label="✓ 保存済み" variant="success" />}
-                {saveStatus && (
-                  <Text
-                    className={`save-status${saveStatus.kind === "error" ? " is-error" : ""}`}
-                    role={saveStatus.kind === "error" ? "alert" : "status"}
-                    aria-live="polite"
-                  >
-                    {saveStatus.message}
-                  </Text>
-                )}
               </HStack>
               {isSearchOpen && (
                 <VStack className={`memo-search-toolbar${isReplaceOpen ? " is-replace-open" : ""}`} gap={1}>
@@ -940,10 +917,7 @@ function App() {
                 isLabelHidden
                 rows={18}
                 value={memo}
-                onChange={(value) => {
-                  setMemo(value);
-                  setSaveStatus(null);
-                }}
+                onChange={setMemo}
                 onScroll={(event) => {
                   const layer = highlightLayerRef.current;
                   if (!layer) return;
