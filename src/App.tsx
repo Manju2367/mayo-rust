@@ -9,52 +9,44 @@ import { HStack } from "@astryxdesign/core/HStack";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
-import { useToast } from "@astryxdesign/core/Toast";
 import { Theme } from "@astryxdesign/core/theme";
 import { VStack } from "@astryxdesign/core/VStack";
 import { mayoTheme } from "./themes/mayo.js";
 import lightIcon from "./assets/light.svg";
 import darkIcon from "./assets/dark.svg";
 import NoteListLoading from "./components/NoteListLoading";
-import type { PendingAction } from "./components/AppDialogs";
 import { getErrorMessage } from "./errors";
-import { exitApp, saveNote, saveNoteAsNew, type NoteDocument } from "./api";
+import { exitApp } from "./api";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useThemeMode } from "./hooks/useThemeMode";
 import { renderSearchHighlights } from "./search";
 import { useMemoSearch } from "./hooks/useMemoSearch";
+import { useMemoDocument } from "./hooks/useMemoDocument";
 import SearchToolbar from "./components/SearchToolbar";
 import "./App.css";
 
 const AppDialogs = lazy(() => import("./components/AppDialogs"));
 const NoteList = lazy(() => import("./components/NoteList"));
-const memoPlaceholders = [
-  "メモを書き留める",
-  "ささっとメモる",
-  "何を書こうか？",
-  "何か書いてみよう",
-  "メモメモ…",
-  "マヨってる？",
-  "アイデアを書き残す",
-  "忘れないようにメモしよう",
-  "何を書こうとしてたんだっけ…？",
-  "未来の自分へ",
-] as const;
-
-function randomMemoPlaceholder() {
-  return memoPlaceholders[Math.floor(Math.random() * memoPlaceholders.length)];
-}
-
 function App() {
-  const [memoPlaceholder, setMemoPlaceholder] = useState<string>(memoPlaceholders[0]);
-  const [memo, setMemo] = useState("");
-  const [savedMemo, setSavedMemo] = useState("");
-  const [filename, setFilename] = useState<string | null>(null);
-  const showToast = useToast();
-  const [isSaving, setIsSaving] = useState(false);
   const [themeMode, changeThemeMode] = useThemeMode();
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
-  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const memoInput = useRef<HTMLTextAreaElement>(null);
+  const {
+    memo,
+    setMemo,
+    filename,
+    isDirty,
+    isSaving,
+    placeholder: memoPlaceholder,
+    pendingAction,
+    saveMemo,
+    saveMemoAsNew,
+    requestNewMemo,
+    requestOpenNote,
+    handleNoteDeleted,
+    confirmPendingAction,
+    cancelPendingAction,
+  } = useMemoDocument({ memoInput, onShowMemo: () => setCurrentPage("memo") });
   const [isQuitDialogOpen, setIsQuitDialogOpen] = useState(false);
   const [quitError, setQuitError] = useState("");
   const {
@@ -69,7 +61,6 @@ function App() {
     cancelPendingInstall,
     dismissUpdateError,
   } = useAppUpdate();
-  const memoInput = useRef<HTMLTextAreaElement>(null);
   const memoEditorRef = useRef<HTMLElement>(null);
   const highlightLayerRef = useRef<HTMLElement>(null);
   const search = useMemoSearch(memo, { memoInput, memoEditor: memoEditorRef, highlightLayer: highlightLayerRef });
@@ -91,7 +82,6 @@ function App() {
     find: () => {},
     escape: () => {},
   });
-  const isDirty = memo !== savedMemo;
   useEffect(() => {
     if (currentPage === "list") search.hideSearch();
   }, [currentPage]);
@@ -249,107 +239,6 @@ function App() {
     window.addEventListener("keydown", handleShortcut, true);
     return () => window.removeEventListener("keydown", handleShortcut, true);
   }, []);
-
-  /** 入力中の内容をRustコマンドへ渡して保存します。 */
-  async function saveMemo(): Promise<boolean> {
-    if (isSaving) return false;
-
-    const content = memo;
-    setIsSaving(true);
-
-    try {
-      const savedFilename = await saveNote(content, filename);
-      const hasMoreChanges = memoInput.current?.value !== content;
-      setFilename(savedFilename);
-      setSavedMemo(content);
-      return !hasMoreChanges;
-    } catch (error) {
-      showToast({
-        type: "error",
-        body: getErrorMessage(error, "メモの保存に失敗"),
-        uniqueID: "save-error",
-      });
-      return false;
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  /** 現在のメモを新しいファイルへ保存し、そのファイルを開いた状態にします。 */
-  async function saveMemoAsNew(): Promise<boolean> {
-    if (filename === null) return saveMemo();
-    if (isSaving) return false;
-
-    const content = memo;
-    setIsSaving(true);
-
-    try {
-      const savedFilename = await saveNoteAsNew(content, filename);
-      const hasMoreChanges = memoInput.current?.value !== content;
-      setFilename(savedFilename);
-      setSavedMemo(content);
-      return !hasMoreChanges;
-    } catch (error) {
-      showToast({
-        type: "error",
-        body: getErrorMessage(error, "新規保存失敗"),
-        uniqueID: "save-error",
-      });
-      return false;
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  /** 保存済みメモを保護してから、空の新規メモへ切り替えます。 */
-  function applyNewMemo() {
-    setMemo("");
-    setSavedMemo("");
-    setFilename(null);
-    setMemoPlaceholder(randomMemoPlaceholder());
-    setPendingAction(null);
-    setCurrentPage("memo");
-    memoInput.current?.focus();
-  }
-
-  /** 未保存の変更があれば確認し、新規メモへ移ります。 */
-  function requestNewMemo() {
-    if (isSaving) return;
-    if (isDirty) {
-      setPendingAction({ type: "new" });
-      return;
-    }
-    applyNewMemo();
-  }
-
-  /** メモ一覧から受け取った文書を、未保存確認の後で表示します。 */
-  function requestOpenNote(note: NoteDocument) {
-    if (isDirty) {
-      setPendingAction({ type: "open", note });
-      return;
-    }
-    applyOpenNote(note);
-  }
-
-  function applyOpenNote(note: NoteDocument) {
-    setMemo(note.content);
-    setSavedMemo(note.content);
-    setFilename(note.filename);
-    setPendingAction(null);
-    setCurrentPage("memo");
-  }
-
-  function handleNoteDeleted(deletedFilename: string) {
-    if (filename !== deletedFilename) return;
-    setMemo("");
-    setFilename(null);
-    setSavedMemo("");
-  }
-
-  function confirmPendingAction() {
-    if (pendingAction?.type === "open") applyOpenNote(pendingAction.note);
-    else if (pendingAction?.type === "new") applyNewMemo();
-  }
 
   /** 未保存のメモを保存してからアプリを閉じます。 */
   async function saveAndQuit() {
@@ -551,7 +440,7 @@ function App() {
         <Suspense fallback={null}>
           <AppDialogs
             pendingAction={pendingAction}
-            onCancelPendingAction={() => setPendingAction(null)}
+            onCancelPendingAction={cancelPendingAction}
             onConfirmPendingAction={confirmPendingAction}
             isQuitDialogOpen={isQuitDialogOpen}
             quitError={quitError}
