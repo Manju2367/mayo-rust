@@ -2,7 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { check, type Update } from "@tauri-apps/plugin-updater";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -27,16 +26,9 @@ import replaceAllIcon from "./assets/replaceAll.svg";
 import NoteListLoading from "./components/NoteListLoading";
 import type { PendingAction } from "./components/AppDialogs";
 import { getErrorMessage } from "./errors";
-import {
-  exitApp,
-  isDebugUpdateRequested,
-  loadThemeMode,
-  saveNote,
-  saveNoteAsNew,
-  saveThemeMode,
-  type NoteDocument,
-  type ThemeMode,
-} from "./api";
+import { exitApp, saveNote, saveNoteAsNew, type NoteDocument } from "./api";
+import { useAppUpdate } from "./hooks/useAppUpdate";
+import { useThemeMode } from "./hooks/useThemeMode";
 import { findMatches, renderSearchHighlights } from "./search";
 import "./App.css";
 
@@ -66,7 +58,7 @@ function App() {
   const [filename, setFilename] = useState<string | null>(null);
   const showToast = useToast();
   const [isSaving, setIsSaving] = useState(false);
-  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
+  const [themeMode, changeThemeMode] = useThemeMode();
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isReplaceOpen, setIsReplaceOpen] = useState(false);
@@ -76,12 +68,18 @@ function App() {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [isQuitDialogOpen, setIsQuitDialogOpen] = useState(false);
   const [quitError, setQuitError] = useState("");
-  const [availableUpdate, setAvailableUpdate] = useState<Update | null>(null);
-  const [isDebugUpdate, setIsDebugUpdate] = useState(false);
-  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
-  const [isUpdateDownloading, setIsUpdateDownloading] = useState(false);
-  const [isUpdateReady, setIsUpdateReady] = useState(false);
-  const [updateError, setUpdateError] = useState("");
+  const {
+    availableUpdate,
+    isDebugUpdate,
+    updateProgress,
+    isUpdateDownloading,
+    isUpdateReady,
+    updateError,
+    prepareInstall,
+    installIfPending,
+    cancelPendingInstall,
+    dismissUpdateError,
+  } = useAppUpdate();
   const memoInput = useRef<HTMLTextAreaElement>(null);
   const memoEditorRef = useRef<HTMLElement>(null);
   const highlightLayerRef = useRef<HTMLElement>(null);
@@ -105,7 +103,6 @@ function App() {
   }, []);
   const allowQuitRef = useRef(false);
   const trayQuitRef = useRef(false);
-  const installUpdateAfterQuitRef = useRef(false);
   const shortcutActionsRef = useRef({
     save: () => {},
     saveAsNew: () => {},
@@ -191,89 +188,6 @@ function App() {
       setIsReplaceOpen(false);
     }
   }, [currentPage]);
-
-  useEffect(() => {
-    void loadThemeMode()
-      .then(setThemeMode)
-      .catch((error: unknown) => console.error("テーマ設定を読み込めませんでした。", error));
-  }, []);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-
-    let disposed = false;
-    let updateToClose: Update | null = null;
-    let debugProgressTimer: number | undefined;
-    void (async () => {
-      const debugUpdateRequested = await isDebugUpdateRequested();
-      if (disposed) return;
-      if (debugUpdateRequested) {
-        setIsDebugUpdate(true);
-        setUpdateProgress(0);
-        setIsUpdateDownloading(true);
-        let progress = 0;
-        debugProgressTimer = window.setInterval(() => {
-          progress = Math.min(progress + 10, 100);
-          setUpdateProgress(progress);
-          if (progress === 100) {
-            window.clearInterval(debugProgressTimer);
-            debugProgressTimer = undefined;
-            setIsUpdateDownloading(false);
-            setIsUpdateReady(true);
-          }
-        }, 250);
-        return;
-      }
-      if (import.meta.env.DEV) return;
-
-      const update = await check();
-      if (disposed) {
-        await update?.close();
-        return;
-      }
-      if (!update) return;
-      updateToClose = update;
-      setAvailableUpdate(update);
-      setIsUpdateDownloading(true);
-      let totalBytes: number | undefined;
-      let downloadedBytes = 0;
-      await update.download((event) => {
-        if (event.event === "Started") {
-          totalBytes = event.data.contentLength;
-          setUpdateProgress(totalBytes ? 0 : null);
-        } else if (event.event === "Progress") {
-          downloadedBytes += event.data.chunkLength;
-          setUpdateProgress(totalBytes ? Math.min(100, Math.round(downloadedBytes / totalBytes * 100)) : null);
-        } else if (event.event === "Finished") {
-          setUpdateProgress(100);
-        }
-      });
-      if (!disposed) {
-        setIsUpdateDownloading(false);
-        setIsUpdateReady(true);
-      }
-    })().catch((error: unknown) => {
-      if (!disposed) {
-        setIsUpdateDownloading(false);
-        setUpdateError(getErrorMessage(error, "アップデートを確認できませんでした。"));
-      }
-    });
-
-    return () => {
-      disposed = true;
-      if (debugProgressTimer !== undefined) window.clearInterval(debugProgressTimer);
-      if (updateToClose && !isUpdateReady) void updateToClose.close();
-    };
-  }, []);
-
-  async function changeThemeMode(mode: ThemeMode) {
-    setThemeMode(mode);
-    try {
-      await saveThemeMode(mode);
-    } catch (error) {
-      console.error("テーマ設定を保存できませんでした。", error);
-    }
-  }
 
   useEffect(() => {
     isDirtyRef.current = isDirty;
@@ -572,15 +486,9 @@ function App() {
   }
 
   async function closeApp() {
-    if (installUpdateAfterQuitRef.current && availableUpdate) {
-      try {
-        await availableUpdate.install();
-      } catch (error) {
-        installUpdateAfterQuitRef.current = false;
-        const message = getErrorMessage(error, "アップデートを適用できませんでした。");
-        setQuitError(message);
-        setUpdateError(message);
-      }
+    const installResult = await installIfPending();
+    if (installResult.attempted) {
+      if (installResult.error) setQuitError(installResult.error);
       return;
     }
     if (trayQuitRef.current) {
@@ -601,36 +509,20 @@ function App() {
   }
 
   function cancelQuit() {
-    installUpdateAfterQuitRef.current = false;
+    cancelPendingInstall();
     trayQuitRef.current = false;
     setIsQuitDialogOpen(false);
     setQuitError("");
   }
 
   async function installUpdate() {
-    if (isDebugUpdate) {
-      await deferUpdate();
-      return;
-    }
-    if (!availableUpdate) return;
-    setUpdateError("");
-    if (isDirty) {
-      installUpdateAfterQuitRef.current = true;
+    const result = await prepareInstall(isDirty);
+    if (result === "needs-confirmation") {
       setQuitError("");
       setIsQuitDialogOpen(true);
-      return;
+    } else if (result === "ready") {
+      await closeApp();
     }
-    installUpdateAfterQuitRef.current = true;
-    await closeApp();
-  }
-
-  async function deferUpdate() {
-    const update = availableUpdate;
-    setAvailableUpdate(null);
-    setIsDebugUpdate(false);
-    setIsUpdateReady(false);
-    setUpdateError("");
-    if (update) await update.close();
   }
 
   /** Closes the search controls and restores focus to the memo editor. */
@@ -725,7 +617,7 @@ function App() {
                       <Button label="更新する" variant="primary" onClick={() => void installUpdate()} />
                     )}
                     {updateError && (
-                      <Button label="閉じる" variant="secondary" onClick={() => setUpdateError("")} />
+                      <Button label="閉じる" variant="secondary" onClick={dismissUpdateError} />
                     )}
                   </HStack>
                 )}
