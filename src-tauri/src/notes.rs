@@ -152,6 +152,35 @@ fn save_new_note(directory: &Path, title: &str, note: &str) -> Result<String, St
     }
 }
 
+/// リネーム先のファイル名を、既存ファイルと衝突しない番号付きで選びます。
+fn available_rename_filename(
+    directory: &Path,
+    title: &str,
+    current_filename: &str,
+) -> Result<String, String> {
+    let mut number = 0_u64;
+
+    loop {
+        let filename = if number == 0 {
+            format!("{title}.txt")
+        } else {
+            format!("{title} ({number}).txt")
+        };
+
+        // 大文字小文字だけが違う場合は同じファイルとして、現在の名前を保ちます。
+        if filename.to_lowercase() == current_filename.to_lowercase() {
+            return Ok(current_filename.to_owned());
+        }
+        if !directory.join(&filename).exists() {
+            return Ok(filename);
+        }
+
+        number = number
+            .checked_add(1)
+            .ok_or_else(|| "メモのファイル名を決められませんでした。".to_owned())?;
+    }
+}
+
 #[tauri::command]
 /// メモを保存し、現在のファイル名を返します。
 pub fn save_note(
@@ -180,21 +209,16 @@ pub fn save_note(
         }
         None => title_from_first_line(first_line),
     };
-    let filename = format!("{title}.txt");
     let directory = notes_directory(&app)?;
 
     let Some(current_filename) = current_filename else {
         return save_new_note(&directory, &title, &note);
     };
 
+    let filename = available_rename_filename(&directory, &title, &current_filename)?;
     let next_path = directory.join(&filename);
-
     let current_path = directory.join(&current_filename);
     if current_filename != filename {
-        if next_path.exists() {
-            return Err(format!("ファイル {filename} は既に存在します。"));
-        }
-
         fs::rename(&current_path, &next_path)
             .map_err(|error| format!("メモの名前を変更できませんでした: {error}"))?;
         if let Err(error) = fs::write(&next_path, note) {
@@ -289,4 +313,62 @@ pub fn delete_note(app: AppHandle, filename: String) -> Result<(), String> {
     validate_filename(&filename)?;
     let path = notes_directory(&app)?.join(filename);
     fs::remove_file(path).map_err(|error| format!("メモを削除できませんでした: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_directory(name: &str) -> PathBuf {
+        let directory =
+            std::env::temp_dir().join(format!("mayo-notes-test-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    #[test]
+    fn rename_filename_uses_title_when_free() {
+        let directory = test_directory("free");
+
+        let filename = available_rename_filename(&directory, "買い物", "旅行.txt").unwrap();
+
+        assert_eq!(filename, "買い物.txt");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn rename_filename_uses_number_when_title_is_taken() {
+        let directory = test_directory("taken");
+        fs::write(directory.join("買い物.txt"), "").unwrap();
+        fs::write(directory.join("買い物 (1).txt"), "").unwrap();
+
+        let filename = available_rename_filename(&directory, "買い物", "旅行.txt").unwrap();
+
+        assert_eq!(filename, "買い物 (2).txt");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn rename_filename_keeps_current_name_when_unchanged() {
+        let directory = test_directory("unchanged");
+        fs::write(directory.join("買い物 (1).txt"), "").unwrap();
+
+        let filename =
+            available_rename_filename(&directory, "買い物 (1)", "買い物 (1).txt").unwrap();
+
+        assert_eq!(filename, "買い物 (1).txt");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn rename_filename_keeps_current_name_for_case_only_change() {
+        let directory = test_directory("case-only");
+        fs::write(directory.join("Foo.txt"), "").unwrap();
+
+        let filename = available_rename_filename(&directory, "foo", "Foo.txt").unwrap();
+
+        assert_eq!(filename, "Foo.txt");
+        fs::remove_dir_all(directory).unwrap();
+    }
 }
