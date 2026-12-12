@@ -504,11 +504,11 @@ function App() {
       setSavedMemo(content);
       setSaveStatus({
         kind: "info",
-        message: hasMoreChanges ? "保存しました。続きの変更は未保存です。" : "保存しました",
+        message: hasMoreChanges ? "保存完了 続きの変更は未保存" : "保存完了",
       });
       return !hasMoreChanges;
     } catch (error) {
-      setSaveStatus({ kind: "error", message: getErrorMessage(error, "メモを保存できませんでした。") });
+      setSaveStatus({ kind: "error", message: getErrorMessage(error, "メモの保存に失敗") });
       return false;
     } finally {
       setIsSaving(false);
@@ -535,14 +535,14 @@ function App() {
       setSaveStatus({
         kind: "info",
         message: hasMoreChanges
-          ? "新しいメモを保存しました。続きの変更は未保存です。"
-          : "新しいメモを保存しました。",
+          ? "新規保存完了 続きの変更は未保存"
+          : "新規保存完了",
       });
       return !hasMoreChanges;
     } catch (error) {
       setSaveStatus({
         kind: "error",
-        message: getErrorMessage(error, "新しいメモを保存できませんでした。"),
+        message: getErrorMessage(error, "新規保存失敗"),
       });
       return false;
     } finally {
@@ -595,7 +595,7 @@ function App() {
     setMemo("");
     setFilename(null);
     setSavedMemo("");
-    setSaveStatus({ kind: "info", message: "保存したメモを削除しました。必要なら保存し直せます。" });
+    setSaveStatus({ kind: "info", message: "削除完了" });
   }
 
   function confirmPendingAction() {
@@ -607,7 +607,7 @@ function App() {
   async function saveAndQuit() {
     setQuitError("");
     if (!(await saveMemo())) {
-      setQuitError("保存できませんでした。内容を確認して、もう一度お試しください。");
+      setQuitError("保存失敗");
       return;
     }
     await closeApp();
