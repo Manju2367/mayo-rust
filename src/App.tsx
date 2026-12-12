@@ -204,11 +204,13 @@ function App() {
                   event.preventDefault();
                   const input = memoInput.current;
                   if (!input) return;
-                  const start = input.selectionStart;
-                  const end = input.selectionEnd;
-                  const nextValue = `${memo.slice(0, start)}\t${memo.slice(end)}`;
-                  setMemo(nextValue);
-                  requestAnimationFrame(() => input.setSelectionRange(start + 1, start + 1));
+                  // insertText経由で入れることで、通常入力と同じくundo履歴に乗ります。
+                  if (!document.execCommand("insertText", false, "\t")) {
+                    const start = input.selectionStart;
+                    const end = input.selectionEnd;
+                    setMemo(`${memo.slice(0, start)}\t${memo.slice(end)}`);
+                    requestAnimationFrame(() => input.setSelectionRange(start + 1, start + 1));
+                  }
                 }}
                 placeholder={memoPlaceholder}
                 hasSpellCheck={false}
