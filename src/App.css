@@ -54,6 +54,14 @@
   min-width: 0;
 }
 
+.memo-file-info .save-status {
+  color: var(--color-text-secondary);
+}
+
+.memo-file-info .save-status.is-error {
+  color: var(--color-text-error);
+}
+
 .memo-search-toolbar {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

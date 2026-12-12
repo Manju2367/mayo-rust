@@ -9,6 +9,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import NoteListLoading from "./NoteListLoading";
+import { getErrorMessage } from "../errors";
 import {
   pixel,
   proportional,
@@ -49,10 +50,6 @@ function formatUpdatedAt(timestamp: number) {
     hour: "2-digit",
     minute: "2-digit",
   });
-}
-
-function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
 }
 
 function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }: NoteListProps) {

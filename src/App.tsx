@@ -25,6 +25,7 @@ import replaceIcon from "./assets/replace.svg";
 import replaceAllIcon from "./assets/replaceAll.svg";
 import NoteListLoading from "./components/NoteListLoading";
 import type { PendingAction } from "./components/AppDialogs";
+import { getErrorMessage } from "./errors";
 import "./App.css";
 
 const AppDialogs = lazy(() => import("./components/AppDialogs"));
@@ -85,12 +86,17 @@ interface NoteDocument {
   content: string;
 }
 
+interface SaveStatus {
+  kind: "info" | "error";
+  message: string;
+}
+
 function App() {
   const [memoPlaceholder, setMemoPlaceholder] = useState<string>(memoPlaceholders[0]);
   const [memo, setMemo] = useState("");
   const [savedMemo, setSavedMemo] = useState("");
   const [filename, setFilename] = useState<string | null>(null);
-  const [, setSaveStatus] = useState("");
+  const [saveStatus, setSaveStatus] = useState<SaveStatus | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [themeMode, setThemeMode] = useState<"light" | "dark">("light");
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
@@ -281,7 +287,7 @@ function App() {
     })().catch((error: unknown) => {
       if (!disposed) {
         setIsUpdateDownloading(false);
-        setUpdateError(error instanceof Error ? error.message : "アップデートを確認できませんでした。");
+        setUpdateError(getErrorMessage(error, "アップデートを確認できませんでした。"));
       }
     });
 
@@ -357,7 +363,7 @@ function App() {
         setIsQuitDialogOpen(true);
       } else {
         void invoke("exit_app").catch((error: unknown) => {
-          setQuitError(error instanceof Error ? error.message : "アプリを終了できませんでした。");
+          setQuitError(getErrorMessage(error, "アプリを終了できませんでした。"));
           setIsQuitDialogOpen(true);
         });
       }
@@ -486,7 +492,7 @@ function App() {
 
     const content = memo;
     setIsSaving(true);
-    setSaveStatus("保存中…");
+    setSaveStatus({ kind: "info", message: "保存中…" });
 
     try {
       const savedFilename = await invoke<string>("save_note", {
@@ -496,10 +502,13 @@ function App() {
       const hasMoreChanges = memoInput.current?.value !== content;
       setFilename(savedFilename);
       setSavedMemo(content);
-      setSaveStatus(hasMoreChanges ? "保存しました。続きの変更は未保存です。" : "保存しました");
+      setSaveStatus({
+        kind: "info",
+        message: hasMoreChanges ? "保存しました。続きの変更は未保存です。" : "保存しました",
+      });
       return !hasMoreChanges;
     } catch (error) {
-      setSaveStatus(error instanceof Error ? error.message : "メモを保存できませんでした。");
+      setSaveStatus({ kind: "error", message: getErrorMessage(error, "メモを保存できませんでした。") });
       return false;
     } finally {
       setIsSaving(false);
@@ -513,7 +522,7 @@ function App() {
 
     const content = memo;
     setIsSaving(true);
-    setSaveStatus("新しいメモを保存中…");
+    setSaveStatus({ kind: "info", message: "新しいメモを保存中…" });
 
     try {
       const savedFilename = await invoke<string>("save_note_as_new", {
@@ -523,10 +532,18 @@ function App() {
       const hasMoreChanges = memoInput.current?.value !== content;
       setFilename(savedFilename);
       setSavedMemo(content);
-      setSaveStatus(hasMoreChanges ? "新しいメモを保存しました。続きの変更は未保存です。" : "新しいメモを保存しました。");
+      setSaveStatus({
+        kind: "info",
+        message: hasMoreChanges
+          ? "新しいメモを保存しました。続きの変更は未保存です。"
+          : "新しいメモを保存しました。",
+      });
       return !hasMoreChanges;
     } catch (error) {
-      setSaveStatus(error instanceof Error ? error.message : "新しいメモを保存できませんでした。");
+      setSaveStatus({
+        kind: "error",
+        message: getErrorMessage(error, "新しいメモを保存できませんでした。"),
+      });
       return false;
     } finally {
       setIsSaving(false);
@@ -539,7 +556,7 @@ function App() {
     setSavedMemo("");
     setFilename(null);
     setMemoPlaceholder(randomMemoPlaceholder());
-    setSaveStatus("");
+    setSaveStatus(null);
     setPendingAction(null);
     setCurrentPage("memo");
     memoInput.current?.focus();
@@ -568,7 +585,7 @@ function App() {
     setMemo(note.content);
     setSavedMemo(note.content);
     setFilename(note.filename);
-    setSaveStatus("保存済み");
+    setSaveStatus(null);
     setPendingAction(null);
     setCurrentPage("memo");
   }
@@ -578,7 +595,7 @@ function App() {
     setMemo("");
     setFilename(null);
     setSavedMemo("");
-    setSaveStatus("保存したメモを削除しました。必要なら保存し直せます。");
+    setSaveStatus({ kind: "info", message: "保存したメモを削除しました。必要なら保存し直せます。" });
   }
 
   function confirmPendingAction() {
@@ -608,7 +625,7 @@ function App() {
         await availableUpdate.install();
       } catch (error) {
         installUpdateAfterQuitRef.current = false;
-        const message = error instanceof Error ? error.message : "アップデートを適用できませんでした。";
+        const message = getErrorMessage(error, "アップデートを適用できませんでした。");
         setQuitError(message);
         setUpdateError(message);
       }
@@ -618,7 +635,7 @@ function App() {
       try {
         await invoke("exit_app");
       } catch (error) {
-        setQuitError(error instanceof Error ? error.message : "アプリを終了できませんでした。");
+        setQuitError(getErrorMessage(error, "アプリを終了できませんでした。"));
       }
       return;
     }
@@ -627,7 +644,7 @@ function App() {
       await getCurrentWindow().close();
     } catch (error) {
       allowQuitRef.current = false;
-      setQuitError(error instanceof Error ? error.message : "アプリを終了できませんでした。");
+      setQuitError(getErrorMessage(error, "アプリを終了できませんでした。"));
     }
   }
 
@@ -776,6 +793,15 @@ function App() {
                 {isDirty
                   ? <Badge label="＊ 未保存" variant="red" />
                   : filename && <Badge label="✓ 保存済み" variant="success" />}
+                {saveStatus && (
+                  <Text
+                    className={`save-status${saveStatus.kind === "error" ? " is-error" : ""}`}
+                    role={saveStatus.kind === "error" ? "alert" : "status"}
+                    aria-live="polite"
+                  >
+                    {saveStatus.message}
+                  </Text>
+                )}
               </HStack>
               {isSearchOpen && (
                 <VStack className={`memo-search-toolbar${isReplaceOpen ? " is-replace-open" : ""}`} gap={1}>
@@ -916,7 +942,7 @@ function App() {
                 value={memo}
                 onChange={(value) => {
                   setMemo(value);
-                  setSaveStatus("");
+                  setSaveStatus(null);
                 }}
                 onScroll={(event) => {
                   const layer = highlightLayerRef.current;
