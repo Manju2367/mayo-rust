@@ -36,14 +36,15 @@ pub fn run() {
 
                 let window_clone = window.clone();
                 window_clone.on_window_event(move |e| {
-                    if let WindowEvent::Moved(_) = e {
-                        if let (Ok(Some(primary_monitor)), Ok(Some(current_monitor))) = (window.primary_monitor(), window.current_monitor()) {
-                            if primary_monitor.position() != current_monitor.position() {
-                                let _ = window.set_fullscreen(false);
-                                let _ = window.set_position(Position::Physical(*primary_monitor.position()));
-                                let _ = window.set_fullscreen(true);
-                            }
-                        }
+                    if let WindowEvent::Moved(_) = e
+                        && let (Ok(Some(primary_monitor)), Ok(Some(current_monitor))) =
+                            (window.primary_monitor(), window.current_monitor())
+                        && primary_monitor.position() != current_monitor.position()
+                    {
+                        let _ = window.set_fullscreen(false);
+                        let _ =
+                            window.set_position(Position::Physical(*primary_monitor.position()));
+                        let _ = window.set_fullscreen(true);
                     }
                 });
             }
@@ -56,12 +57,12 @@ pub fn run() {
             }
             tray.menu(&menu)
                 .on_menu_event(|app, event| {
-                    if event.id() == "quit" {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                            let _ = window.emit("tray-quit-request", ());
-                        }
+                    if event.id() == "quit"
+                        && let Some(window) = app.get_webview_window("main")
+                    {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                        let _ = window.emit("tray-quit-request", ());
                     }
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -70,12 +71,11 @@ pub fn run() {
                         button_state: MouseButtonState::Up,
                         ..
                     } = event
+                        && let Some(window) = tray.app_handle().get_webview_window("main")
                     {
-                        if let Some(window) = tray.app_handle().get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                            let _ = window.emit("window-shown", ());
-                        }
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                        let _ = window.emit("window-shown", ());
                     }
                 })
                 .build(app)?;
