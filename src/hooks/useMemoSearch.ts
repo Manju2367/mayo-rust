@@ -152,15 +152,18 @@ export function useMemoSearch(memo: string, { memoInput, memoEditor, highlightLa
     const previousFocus = document.activeElement;
     input.focus();
     input.setSelectionRange(start, end);
-    const inserted = document.execCommand("insertText", false, text);
+    // 空文字への置換は選択範囲の削除として実行します（undo履歴に乗ります）。
+    const inserted = text === ""
+      ? document.execCommand("delete")
+      : document.execCommand("insertText", false, text);
     if (previousFocus instanceof HTMLElement) previousFocus.focus();
     return inserted;
   }
 
-  /** Replaces the active match with the non-empty replacement text. */
+  /** 選択中の一致を置換後の文字列へ置き換えます（空文字なら削除）。 */
   function replaceCurrentMatch() {
     const match = matches[selectedMatchIndex];
-    if (!match || replaceText === "") return;
+    if (!match) return;
     if (!insertMemoText(match.start, match.end, replaceText)) return;
     const nextMemo = `${memo.slice(0, match.start)}${replaceText}${memo.slice(match.end)}`;
     const nextMatches = findMatches(nextMemo, searchQuery);
@@ -172,9 +175,9 @@ export function useMemoSearch(memo: string, { memoInput, memoEditor, highlightLa
     setActiveMatchIndex(nextIndex === -1 ? 0 : nextIndex);
   }
 
-  /** Replaces every current match with the non-empty replacement text. */
+  /** すべての一致を置換後の文字列へ置き換えます（空文字なら削除）。 */
   function replaceAllMatches() {
-    if (matches.length === 0 || replaceText === "") return;
+    if (matches.length === 0) return;
     const escapedQuery = searchQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const nextMemo = memo.replace(new RegExp(escapedQuery, "giu"), () => replaceText);
     if (!insertMemoText(0, memo.length, nextMemo)) return;
