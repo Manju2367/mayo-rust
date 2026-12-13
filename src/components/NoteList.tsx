@@ -28,6 +28,8 @@ interface NoteListProps {
   onCreateNew: () => void;
   onNoteDeleted: (filename: string) => void;
   onDialogOpenChange: (isOpen: boolean) => void;
+  /** 保存中に削除すると保存完了でファイルが復活するため、その間は削除を止めます。 */
+  isSaving: boolean;
 }
 
 type SortKey = "filename" | "updatedAt";
@@ -42,7 +44,7 @@ function formatUpdatedAt(timestamp: number) {
   });
 }
 
-function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }: NoteListProps) {
+function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, isSaving }: NoteListProps) {
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -160,10 +162,10 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }
   }, [onOpenNote, openingFilename]);
 
   const requestDelete = useCallback((note: NoteSummary) => {
-    if (isDeleting) return;
+    if (isDeleting || isSaving) return;
     setDeleteError("");
     setPendingDelete(note);
-  }, [isDeleting]);
+  }, [isDeleting, isSaving]);
 
   const columns = useMemo<TableColumn<NoteTableRow>[]>(() => [
     {
@@ -213,15 +215,15 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }
           variant="destructive"
           size="sm"
           tabIndex={-1}
-          isDisabled={isDeleting}
+          isDisabled={isDeleting || isSaving}
           onClick={() => requestDelete(note)}
         />
       ),
     },
-  ], [isDeleting, handleOpenNote, openingFilename, requestDelete]);
+  ], [isDeleting, isSaving, handleOpenNote, openingFilename, requestDelete]);
 
   async function deletePendingNote() {
-    if (!pendingDelete || isDeleting) return;
+    if (!pendingDelete || isDeleting || isSaving) return;
 
     const note = pendingDelete;
     setIsDeleting(true);
@@ -241,7 +243,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange }
   }
 
   async function deleteNoteImmediately(note: NoteSummary) {
-    if (isDeleting) return;
+    if (isDeleting || isSaving) return;
     setIsDeleting(true);
     setDeleteError("");
     try {

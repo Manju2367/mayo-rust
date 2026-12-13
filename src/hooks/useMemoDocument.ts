@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { useToast } from "@astryxdesign/core/Toast";
 import { saveNote, saveNoteAsNew, type NoteDocument } from "../api";
 import type { PendingAction } from "../components/AppDialogs";
@@ -40,18 +40,32 @@ export function useMemoDocument({ memoInput, onShowMemo }: MemoDocumentOptions) 
   const [isSaving, setIsSaving] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const showToast = useToast();
+  // 再描画を待たずに二重保存を防ぐため、保存中かどうかをrefでも持ちます。
+  const isSavingRef = useRef(false);
+  // メモを切り替えるたびに増やし、古い保存の完了が新しいメモの状態を上書きしないようにします。
+  const documentGenerationRef = useRef(0);
 
   const isDirty = memo !== savedMemo;
 
-  /** 入力中の内容をRustコマンドへ渡して保存します。 */
-  async function saveMemo(): Promise<boolean> {
-    if (isSaving) return false;
+  /**
+   * 保存処理を実行し、完了時にまだ同じメモを開いている場合だけ
+   * ファイル名と保存済み内容を更新します。
+   * 戻り値は「現在の内容がすべて保存済みか」です。
+   */
+  async function performSave(
+    save: (content: string, filename: string | null) => Promise<string>,
+    errorMessage: string,
+  ): Promise<boolean> {
+    if (isSavingRef.current) return false;
 
     const content = memo;
+    const generation = documentGenerationRef.current;
+    isSavingRef.current = true;
     setIsSaving(true);
 
     try {
-      const savedFilename = await saveNote(content, filename);
+      const savedFilename = await save(content, filename);
+      if (documentGenerationRef.current !== generation) return false;
       const hasMoreChanges = memoInput.current?.value !== content;
       setFilename(savedFilename);
       setSavedMemo(content);
@@ -59,43 +73,30 @@ export function useMemoDocument({ memoInput, onShowMemo }: MemoDocumentOptions) 
     } catch (error) {
       showToast({
         type: "error",
-        body: getErrorMessage(error, "メモの保存に失敗"),
+        body: getErrorMessage(error, errorMessage),
         uniqueID: "save-error",
       });
       return false;
     } finally {
+      isSavingRef.current = false;
       setIsSaving(false);
     }
   }
 
+  /** 入力中の内容をRustコマンドへ渡して保存します。 */
+  function saveMemo(): Promise<boolean> {
+    return performSave(saveNote, "メモの保存に失敗");
+  }
+
   /** 現在のメモを新しいファイルへ保存し、そのファイルを開いた状態にします。 */
-  async function saveMemoAsNew(): Promise<boolean> {
+  function saveMemoAsNew(): Promise<boolean> {
     if (filename === null) return saveMemo();
-    if (isSaving) return false;
-
-    const content = memo;
-    setIsSaving(true);
-
-    try {
-      const savedFilename = await saveNoteAsNew(content, filename);
-      const hasMoreChanges = memoInput.current?.value !== content;
-      setFilename(savedFilename);
-      setSavedMemo(content);
-      return !hasMoreChanges;
-    } catch (error) {
-      showToast({
-        type: "error",
-        body: getErrorMessage(error, "新規保存失敗"),
-        uniqueID: "save-error",
-      });
-      return false;
-    } finally {
-      setIsSaving(false);
-    }
+    return performSave(saveNoteAsNew, "新規保存失敗");
   }
 
   /** 保存済みメモを保護してから、空の新規メモへ切り替えます。 */
   function applyNewMemo() {
+    documentGenerationRef.current += 1;
     setMemo("");
     setSavedMemo("");
     setFilename(null);
@@ -107,7 +108,7 @@ export function useMemoDocument({ memoInput, onShowMemo }: MemoDocumentOptions) 
 
   /** 未保存の変更があれば確認し、新規メモへ移ります。 */
   function requestNewMemo() {
-    if (isSaving) return;
+    if (isSavingRef.current) return;
     if (isDirty) {
       setPendingAction({ type: "new" });
       return;
@@ -117,6 +118,7 @@ export function useMemoDocument({ memoInput, onShowMemo }: MemoDocumentOptions) 
 
   /** メモ一覧から受け取った文書を、未保存確認の後で表示します。 */
   function requestOpenNote(note: NoteDocument) {
+    if (isSavingRef.current) return;
     if (isDirty) {
       setPendingAction({ type: "open", note });
       return;
@@ -125,6 +127,7 @@ export function useMemoDocument({ memoInput, onShowMemo }: MemoDocumentOptions) 
   }
 
   function applyOpenNote(note: NoteDocument) {
+    documentGenerationRef.current += 1;
     setMemo(note.content);
     setSavedMemo(note.content);
     setFilename(note.filename);
@@ -135,6 +138,7 @@ export function useMemoDocument({ memoInput, onShowMemo }: MemoDocumentOptions) 
   /** 開いているメモが一覧から削除されたら、空の新規メモに戻します。 */
   function handleNoteDeleted(deletedFilename: string) {
     if (filename !== deletedFilename) return;
+    documentGenerationRef.current += 1;
     setMemo("");
     setFilename(null);
     setSavedMemo("");
@@ -142,6 +146,7 @@ export function useMemoDocument({ memoInput, onShowMemo }: MemoDocumentOptions) 
 
   /** 未保存確認ダイアログで「破棄して進む」が選ばれたときの処理です。 */
   function confirmPendingAction() {
+    if (isSavingRef.current) return;
     if (pendingAction?.type === "open") applyOpenNote(pendingAction.note);
     else if (pendingAction?.type === "new") applyNewMemo();
   }

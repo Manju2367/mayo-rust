@@ -235,6 +235,7 @@ function App() {
               onCreateNew={requestNewMemo}
               onNoteDeleted={handleNoteDeleted}
               onDialogOpenChange={onListDialogOpenChange}
+              isSaving={isSaving}
             />
           </Suspense>
         )}

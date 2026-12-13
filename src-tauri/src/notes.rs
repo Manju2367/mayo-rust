@@ -120,6 +120,48 @@ fn is_numbered_copy(filename_stem: &str, title: &str) -> bool {
         && number.parse::<u64>().is_ok_and(|number| number > 0)
 }
 
+/// 一時ファイルへ書いてから置き換えることで、書き込み中に落ちても
+/// 既存ファイルが途中で切れた状態にならないようにします。
+fn write_note_atomically(directory: &Path, filename: &str, note: &str) -> Result<(), String> {
+    let target_path = directory.join(filename);
+    let mut attempt = 0_u64;
+
+    let (temporary_path, mut temporary_file) = loop {
+        // 一覧に出ないよう `.txt` 以外の名前を使います。
+        let temporary_path =
+            directory.join(format!(".mayo-save-{}-{attempt}.tmp", std::process::id()));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary_path)
+        {
+            Ok(file) => break (temporary_path, file),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                attempt = attempt
+                    .checked_add(1)
+                    .ok_or_else(|| "メモを保存できませんでした。".to_owned())?;
+            }
+            Err(error) => return Err(format!("メモを保存できませんでした: {error}")),
+        }
+    };
+
+    let write_result = temporary_file
+        .write_all(note.as_bytes())
+        .and_then(|()| temporary_file.sync_all());
+    drop(temporary_file);
+    if let Err(error) = write_result {
+        let _ = fs::remove_file(&temporary_path);
+        return Err(format!("メモを保存できませんでした: {error}"));
+    }
+
+    if let Err(error) = fs::rename(&temporary_path, &target_path) {
+        let _ = fs::remove_file(&temporary_path);
+        return Err(format!("メモを保存できませんでした: {error}"));
+    }
+
+    Ok(())
+}
+
 /// 空きがある `.txt` 名を番号付きで選び、新しいメモを既存ファイルへ上書きせず保存します。
 fn save_new_note(directory: &Path, title: &str, note: &str) -> Result<String, String> {
     let mut number = 0_u64;
@@ -131,7 +173,8 @@ fn save_new_note(directory: &Path, title: &str, note: &str) -> Result<String, St
             format!("{title} ({number}).txt")
         };
         let path = directory.join(&filename);
-        let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
+        // 先に空ファイルで名前を確保し、既存メモを上書きしないようにします。
+        let file = match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => file,
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                 number = number
@@ -142,10 +185,10 @@ fn save_new_note(directory: &Path, title: &str, note: &str) -> Result<String, St
             Err(error) => return Err(format!("メモを保存できませんでした: {error}")),
         };
 
-        if let Err(error) = file.write_all(note.as_bytes()) {
-            drop(file);
+        drop(file);
+        if let Err(error) = write_note_atomically(directory, &filename, note) {
             let _ = fs::remove_file(&path);
-            return Err(format!("メモを保存できませんでした: {error}"));
+            return Err(error);
         }
 
         return Ok(filename);
@@ -221,13 +264,13 @@ pub fn save_note(
     if current_filename != filename {
         fs::rename(&current_path, &next_path)
             .map_err(|error| format!("メモの名前を変更できませんでした: {error}"))?;
-        if let Err(error) = fs::write(&next_path, note) {
+        if let Err(error) = write_note_atomically(&directory, &filename, &note) {
+            // 書き込みに失敗しても元の内容は残っているので、名前だけ戻します。
             let _ = fs::rename(&next_path, &current_path);
-            return Err(format!("メモを保存できませんでした: {error}"));
+            return Err(error);
         }
     } else {
-        fs::write(&next_path, note)
-            .map_err(|error| format!("メモを保存できませんでした: {error}"))?;
+        write_note_atomically(&directory, &filename, &note)?;
     }
 
     Ok(filename)
@@ -325,6 +368,62 @@ mod tests {
         let _ = fs::remove_dir_all(&directory);
         fs::create_dir_all(&directory).unwrap();
         directory
+    }
+
+    #[test]
+    fn atomic_write_replaces_content_without_leaving_temporary_file() {
+        let directory = test_directory("atomic-replace");
+        fs::write(directory.join("買い物.txt"), "古い内容").unwrap();
+
+        write_note_atomically(&directory, "買い物.txt", "新しい内容").unwrap();
+
+        assert_eq!(
+            fs::read_to_string(directory.join("買い物.txt")).unwrap(),
+            "新しい内容"
+        );
+        let remaining: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(remaining.len(), 1);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn atomic_write_failure_keeps_existing_file_and_cleans_up() {
+        let directory = test_directory("atomic-failure");
+        // 置き換え先をフォルダにして、renameを失敗させます。
+        fs::create_dir(directory.join("買い物.txt")).unwrap();
+
+        let result = write_note_atomically(&directory, "買い物.txt", "新しい内容");
+
+        assert!(result.is_err());
+        assert!(directory.join("買い物.txt").is_dir());
+        let remaining: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(remaining.len(), 1);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn save_new_note_uses_numbered_name_and_writes_content() {
+        let directory = test_directory("save-new");
+        fs::write(directory.join("買い物.txt"), "既存").unwrap();
+
+        let filename = save_new_note(&directory, "買い物", "本文").unwrap();
+
+        assert_eq!(filename, "買い物 (1).txt");
+        assert_eq!(
+            fs::read_to_string(directory.join(&filename)).unwrap(),
+            "本文"
+        );
+        assert_eq!(
+            fs::read_to_string(directory.join("買い物.txt")).unwrap(),
+            "既存"
+        );
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
