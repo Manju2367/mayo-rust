@@ -336,7 +336,7 @@ pub fn list_notes(app: AppHandle) -> Result<Vec<NoteSummary>, String> {
         });
     }
 
-    notes.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+    notes.sort_by_key(|note| std::cmp::Reverse(note.updated_at));
     Ok(notes)
 }
 
