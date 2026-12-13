@@ -17,6 +17,8 @@ export function useAppUpdate() {
   const [isUpdateReady, setIsUpdateReady] = useState(false);
   const [updateError, setUpdateError] = useState("");
   const installUpdateAfterQuitRef = useRef(false);
+  // 終了時の後始末で最新の準備完了状態を見るためのrefです。
+  const isUpdateReadyRef = useRef(false);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -39,6 +41,7 @@ export function useAppUpdate() {
             window.clearInterval(debugProgressTimer);
             debugProgressTimer = undefined;
             setIsUpdateDownloading(false);
+            isUpdateReadyRef.current = true;
             setIsUpdateReady(true);
           }
         }, 250);
@@ -70,6 +73,7 @@ export function useAppUpdate() {
       });
       if (!disposed) {
         setIsUpdateDownloading(false);
+        isUpdateReadyRef.current = true;
         setIsUpdateReady(true);
       }
     })().catch((error: unknown) => {
@@ -82,7 +86,7 @@ export function useAppUpdate() {
     return () => {
       disposed = true;
       if (debugProgressTimer !== undefined) window.clearInterval(debugProgressTimer);
-      if (updateToClose && !isUpdateReady) void updateToClose.close();
+      if (updateToClose && !isUpdateReadyRef.current) void updateToClose.close();
     };
   }, []);
 

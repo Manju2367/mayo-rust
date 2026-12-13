@@ -73,6 +73,8 @@ function App() {
 
   useEffect(() => {
     if (currentPage === "list") search.hideSearch();
+    // searchオブジェクトは描画のたびに作り直されるため、依存には入れません。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPage]);
   const {
     isQuitDialogOpen,
