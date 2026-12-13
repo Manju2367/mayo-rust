@@ -25,6 +25,15 @@ import SearchToolbar from "./components/SearchToolbar";
 import "./App.css";
 
 const AppDialogs = lazy(() => import("./components/AppDialogs"));
+
+// 絵文字や結合文字を見た目どおり1文字と数えます（memo.lengthだと絵文字が2文字になります）。
+const graphemeSegmenter = new Intl.Segmenter("ja-JP", { granularity: "grapheme" });
+
+function countCharacters(text: string): number {
+  let count = 0;
+  for (const _segment of graphemeSegmenter.segment(text)) count += 1;
+  return count;
+}
 const NoteList = lazy(() => import("./components/NoteList"));
 function App() {
   const [themeMode, changeThemeMode] = useThemeMode();
@@ -247,7 +256,7 @@ function App() {
               <><kbd>↑</kbd><kbd>↓</kbd> 選択　|　<kbd>Enter</kbd> 開く　|　<kbd>D</kbd> 削除　|　<kbd>Ctrl+Shift+D</kbd> 即時削除</>
             )}
           </Text>
-          {currentPage === "memo" && <Text color="secondary">{memo.length.toLocaleString("ja-JP")} 文字</Text>}
+          {currentPage === "memo" && <Text color="secondary">{countCharacters(memo).toLocaleString("ja-JP")} 文字</Text>}
         </HStack>
       </Card>
       <Text className="page-shortcuts" color="secondary">
