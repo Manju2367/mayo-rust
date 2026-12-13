@@ -105,7 +105,7 @@ function SearchToolbar({ search }: SearchToolbarProps) {
               size="sm"
               icon={<img className="memo-search-icon" src={replaceIcon} alt="" />}
               variant="secondary"
-              isDisabled={matches.length === 0 || replaceText === ""}
+              isDisabled={matches.length === 0}
               onClick={replaceCurrentMatch}
             />
           </Tooltip>
@@ -116,7 +116,7 @@ function SearchToolbar({ search }: SearchToolbarProps) {
               size="sm"
               icon={<img className="memo-search-icon" src={replaceAllIcon} alt="" />}
               variant="secondary"
-              isDisabled={matches.length === 0 || replaceText === ""}
+              isDisabled={matches.length === 0}
               onClick={replaceAllMatches}
             />
           </Tooltip>
