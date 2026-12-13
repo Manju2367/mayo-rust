@@ -55,6 +55,8 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
   const [deleteError, setDeleteError] = useState("");
   const [selectedFilename, setSelectedFilename] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
+  // 表示文字列から行を逆引きせず、ファイル名でボタンを引けるようにします。
+  const filenameButtonsRef = useRef(new Map<string, HTMLButtonElement>());
 
   useEffect(() => {
     onDialogOpenChange(pendingDelete !== null);
@@ -82,18 +84,6 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
   }, [panelRef]);
 
   useEffect(() => {
-    const panel = panelRef.current;
-    if (!panel) return;
-    const allowedHeaders = Array.from(panel.querySelectorAll<HTMLElement>("thead button"));
-    const allFocusable = Array.from(panel.querySelectorAll<HTMLElement>(
-      "button, a[href], input, select, textarea, [tabindex]",
-    ));
-    for (const element of allFocusable) {
-      element.tabIndex = allowedHeaders.includes(element) ? 0 : -1;
-    }
-  }, [isLoading, notes, loadError]);
-
-  useEffect(() => {
     if (pendingDelete === null) return;
     const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]');
     const buttons = Array.from(dialog?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
@@ -115,14 +105,12 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
   }, [pendingDelete]);
 
   useEffect(() => {
-    const rows = Array.from(panelRef.current?.querySelectorAll("tbody tr") ?? []);
-    for (const row of rows) {
-      const filename = Array.from(row.querySelectorAll("button"))[0]?.textContent?.trim();
-      row.toggleAttribute("data-selected", filename === selectedFilename);
+    for (const [filename, button] of filenameButtonsRef.current) {
+      button.closest("tr")?.toggleAttribute("data-selected", filename === selectedFilename);
     }
-    const button = Array.from(panelRef.current?.querySelectorAll("button") ?? [])
-      .find((item) => item.textContent?.trim() === selectedFilename);
-    button?.focus();
+    if (selectedFilename !== null) {
+      filenameButtonsRef.current.get(selectedFilename)?.focus();
+    }
   }, [selectedFilename, notes]);
 
   const { sortedData, sortConfig } = useTableSortableState<NoteTableRow, SortKey>({
@@ -140,10 +128,8 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
   }, [sortConfig]);
 
   function focusNote(filename: string) {
-    const button = Array.from(panelRef.current?.querySelectorAll("button") ?? [])
-      .find((item) => item.textContent?.trim() === filename);
     setSelectedFilename(filename);
-    button?.focus();
+    filenameButtonsRef.current.get(filename)?.focus();
   }
 
   const handleOpenNote = useCallback(async (note: NoteSummary) => {
@@ -175,6 +161,10 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
       sortable: true,
       renderCell: (note) => (
         <Button
+          ref={(button) => {
+            if (button) filenameButtonsRef.current.set(note.filename, button);
+            else filenameButtonsRef.current.delete(note.filename);
+          }}
           label={note.filename}
           className="note-filename-button"
           variant="ghost"
@@ -196,7 +186,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
         <Button
           label={formatUpdatedAt(note.updatedAt)}
           variant="ghost"
-          tabIndex={0}
+          tabIndex={-1}
           isDisabled={openingFilename !== null}
           onFocus={() => setSelectedFilename(note.filename)}
           onClick={() => void handleOpenNote(note)}
@@ -316,13 +306,6 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
         headers[nextIndex].focus();
       }}
       onKeyDown={handleListKeydown}
-      onFocusCapture={(event) => {
-        const button = (event.target as HTMLElement).closest("button");
-        const filename = button?.textContent?.trim();
-        if (filename && sortedData.some((note) => note.filename === filename)) {
-          setSelectedFilename(filename);
-        }
-      }}
     >
       <HStack gap={3} vAlign="center" justify="between" wrap="wrap">
         <VStack gap={0.5}>
@@ -336,7 +319,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
       ) : loadError ? (
         <VStack gap={2}>
           <Text role="alert">{loadError}</Text>
-          <Button label="再読み込み" variant="secondary" onClick={() => void loadNotes()} />
+          <Button label="再読み込み" variant="secondary" tabIndex={-1} onClick={() => void loadNotes()} />
         </VStack>
       ) : (
         <Table
@@ -352,7 +335,7 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
             <EmptyState
               title="保存されたメモはありません"
               description="新しいメモを作成すると、ここに表示されます。"
-              actions={<Button label="メモを書く" variant="primary" onClick={onCreateNew} />}
+              actions={<Button label="メモを書く" variant="primary" tabIndex={-1} onClick={onCreateNew} />}
               isCompact
             />
           }
