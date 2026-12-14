@@ -24,8 +24,6 @@ dist-ssr
 *.sw?
 
 # AI agent
-agents.md
-gemini.md
 TODO.md
 src-tauri/.tauri/
 
