@@ -5,3 +5,4 @@ package-lock.json
 src-tauri/Cargo.lock
 AGENTS.md
 GEMINI.md
+src-tauri/gen
