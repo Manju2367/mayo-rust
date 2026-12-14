@@ -40,7 +40,13 @@ export function useKeyboardShortcuts({
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
       const hasOpenDialog = document.querySelector("dialog[open]") !== null;
-      if (event.isComposing || isDialogOpenRef.current || isListDialogOpenRef.current || hasOpenDialog) return;
+      if (
+        event.isComposing ||
+        isDialogOpenRef.current ||
+        isListDialogOpenRef.current ||
+        hasOpenDialog
+      )
+        return;
       const key = event.key.toLowerCase();
       const hasModifier = event.ctrlKey || event.metaKey;
       if (currentPageRef.current === "memo" && onSearchKeyDownRef.current(event)) {

@@ -1,0 +1,7 @@
+dist
+src/themes
+src-tauri/target
+package-lock.json
+src-tauri/Cargo.lock
+AGENTS.md
+GEMINI.md

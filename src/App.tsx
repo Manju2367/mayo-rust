@@ -69,7 +69,11 @@ function App() {
   } = useAppUpdate();
   const memoEditorRef = useRef<HTMLElement>(null);
   const highlightLayerRef = useRef<HTMLElement>(null);
-  const search = useMemoSearch(memo, { memoInput, memoEditor: memoEditorRef, highlightLayer: highlightLayerRef });
+  const search = useMemoSearch(memo, {
+    memoInput,
+    memoEditor: memoEditorRef,
+    highlightLayer: highlightLayerRef,
+  });
 
   useEffect(() => {
     if (currentPage === "list") search.hideSearch();
@@ -106,7 +110,7 @@ function App() {
       save: () => void saveMemo(),
       saveAsNew: () => void saveMemoAsNew(),
       create: requestNewMemo,
-      toggleList: () => setCurrentPage((page) => page === "memo" ? "list" : "memo"),
+      toggleList: () => setCurrentPage((page) => (page === "memo" ? "list" : "memo")),
       find: () => {
         if (currentPage !== "memo") return;
         search.openSearch();
@@ -126,163 +130,188 @@ function App() {
 
   return (
     <Theme theme={mayoTheme} mode={themeMode}>
-    <VStack
-      as="main"
-      className="app-shell"
-      width="100%"
-      minHeight="100vh"
-      padding={4}
-      hAlign="center"
-      justify="center"
-      gap={3}
-    >
-      <Card width="100%" maxWidth="48rem">
-        {currentPage === "memo" ? (
-          <VStack gap={3}>
-            <HStack gap={3} vAlign="center" justify="between">
-              <HStack gap={2} vAlign="center">
-                <img className="mayo-logo" src="/icon-bg-512.png" alt="" />
-                <Text type="large" weight="bold">Mayo</Text>
-              </HStack>
-              <HStack gap={2} vAlign="center">
-                {(availableUpdate !== null || isDebugUpdate || updateError !== "") && (
-                  <HStack className="update-header-status" gap={2} vAlign="center">
-                    {(isUpdateDownloading || updateError) && (
-                      <Text color="secondary" role={updateError ? "alert" : undefined}>
-                        {updateError ? "更新を適用できませんでした" : "更新をダウンロード中"}
-                      </Text>
-                    )}
-                    {isUpdateDownloading && (
-                      <VStack className="update-progress-slot" gap={0}>
-                        <ProgressBar
-                          label="アップデートのダウンロード"
-                          value={updateProgress ?? 0}
-                          isIndeterminate={updateProgress === null}
-                          isLabelHidden
-                          hasValueLabel={updateProgress !== null}
+      <VStack
+        as="main"
+        className="app-shell"
+        width="100%"
+        minHeight="100vh"
+        padding={4}
+        hAlign="center"
+        justify="center"
+        gap={3}
+      >
+        <Card width="100%" maxWidth="48rem">
+          {currentPage === "memo" ? (
+            <VStack gap={3}>
+              <HStack gap={3} vAlign="center" justify="between">
+                <HStack gap={2} vAlign="center">
+                  <img className="mayo-logo" src="/icon-bg-512.png" alt="" />
+                  <Text type="large" weight="bold">
+                    Mayo
+                  </Text>
+                </HStack>
+                <HStack gap={2} vAlign="center">
+                  {(availableUpdate !== null || isDebugUpdate || updateError !== "") && (
+                    <HStack className="update-header-status" gap={2} vAlign="center">
+                      {(isUpdateDownloading || updateError) && (
+                        <Text color="secondary" role={updateError ? "alert" : undefined}>
+                          {updateError ? "更新を適用できませんでした" : "更新をダウンロード中"}
+                        </Text>
+                      )}
+                      {isUpdateDownloading && (
+                        <VStack className="update-progress-slot" gap={0}>
+                          <ProgressBar
+                            label="アップデートのダウンロード"
+                            value={updateProgress ?? 0}
+                            isIndeterminate={updateProgress === null}
+                            isLabelHidden
+                            hasValueLabel={updateProgress !== null}
+                          />
+                        </VStack>
+                      )}
+                      {isUpdateReady && (
+                        <Button
+                          label="更新する"
+                          variant="primary"
+                          onClick={() => void installUpdate()}
                         />
-                      </VStack>
-                    )}
-                    {isUpdateReady && (
-                      <Button label="更新する" variant="primary" onClick={() => void installUpdate()} />
-                    )}
-                    {updateError && (
-                      <Button label="閉じる" variant="secondary" onClick={dismissUpdateError} />
-                    )}
-                  </HStack>
-                )}
-                <Button
-                  className="theme-toggle"
-                  label={themeMode === "light" ? "ダークモードに切り替え" : "ライトモードに切り替え"}
-                  isIconOnly
-                  icon={<img src={themeMode === "light" ? lightIcon : darkIcon} alt="" />}
-                  variant="secondary"
-                  onClick={() => void changeThemeMode(themeMode === "light" ? "dark" : "light")}
+                      )}
+                      {updateError && (
+                        <Button label="閉じる" variant="secondary" onClick={dismissUpdateError} />
+                      )}
+                    </HStack>
+                  )}
+                  <Button
+                    className="theme-toggle"
+                    label={
+                      themeMode === "light" ? "ダークモードに切り替え" : "ライトモードに切り替え"
+                    }
+                    isIconOnly
+                    icon={<img src={themeMode === "light" ? lightIcon : darkIcon} alt="" />}
+                    variant="secondary"
+                    onClick={() => void changeThemeMode(themeMode === "light" ? "dark" : "light")}
+                  />
+                </HStack>
+              </HStack>
+              <HStack className="memo-file-heading" gap={2}>
+                <HStack className="memo-file-info" gap={2} vAlign="end">
+                  <Text>{filename ?? "新規メモ"}</Text>
+                  {isDirty ? (
+                    <Badge label="＊ 未保存" variant="red" />
+                  ) : (
+                    filename && <Badge label="✓ 保存済み" variant="success" />
+                  )}
+                </HStack>
+                {search.isSearchOpen && <SearchToolbar search={search} />}
+              </HStack>
+
+              <VStack
+                ref={memoEditorRef}
+                className={`memo-editor-layer${search.isSearchOpen && search.matches.length > 0 ? " is-search-highlighting" : ""}`}
+                width="100%"
+              >
+                <TextArea
+                  ref={memoInput}
+                  controlClassName="memo-editor-control"
+                  label="メモの内容"
+                  isLabelHidden
+                  rows={18}
+                  value={memo}
+                  onChange={setMemo}
+                  onScroll={(event) => {
+                    const layer = highlightLayerRef.current;
+                    if (!layer) return;
+                    layer.scrollTop = event.currentTarget.scrollTop;
+                    layer.scrollLeft = event.currentTarget.scrollLeft;
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Tab") return;
+                    event.preventDefault();
+                    const input = memoInput.current;
+                    if (!input) return;
+                    // insertText経由で入れることで、通常入力と同じくundo履歴に乗ります。
+                    if (!document.execCommand("insertText", false, "\t")) {
+                      const start = input.selectionStart;
+                      const end = input.selectionEnd;
+                      setMemo(`${memo.slice(0, start)}\t${memo.slice(end)}`);
+                      requestAnimationFrame(() => input.setSelectionRange(start + 1, start + 1));
+                    }
+                  }}
+                  placeholder={memoPlaceholder}
+                  hasSpellCheck={false}
                 />
-              </HStack>
-            </HStack>
-            <HStack className="memo-file-heading" gap={2}>
-              <HStack className="memo-file-info" gap={2} vAlign="end">
-                <Text>{filename ?? "新規メモ"}</Text>
-                {isDirty
-                  ? <Badge label="＊ 未保存" variant="red" />
-                  : filename && <Badge label="✓ 保存済み" variant="success" />}
-              </HStack>
-              {search.isSearchOpen && <SearchToolbar search={search} />}
-            </HStack>
-
-            <VStack
-              ref={memoEditorRef}
-              className={`memo-editor-layer${search.isSearchOpen && search.matches.length > 0 ? " is-search-highlighting" : ""}`}
-              width="100%"
-            >
-              <TextArea
-                ref={memoInput}
-                controlClassName="memo-editor-control"
-                label="メモの内容"
-                isLabelHidden
-                rows={18}
-                value={memo}
-                onChange={setMemo}
-                onScroll={(event) => {
-                  const layer = highlightLayerRef.current;
-                  if (!layer) return;
-                  layer.scrollTop = event.currentTarget.scrollTop;
-                  layer.scrollLeft = event.currentTarget.scrollLeft;
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== "Tab") return;
-                  event.preventDefault();
-                  const input = memoInput.current;
-                  if (!input) return;
-                  // insertText経由で入れることで、通常入力と同じくundo履歴に乗ります。
-                  if (!document.execCommand("insertText", false, "\t")) {
-                    const start = input.selectionStart;
-                    const end = input.selectionEnd;
-                    setMemo(`${memo.slice(0, start)}\t${memo.slice(end)}`);
-                    requestAnimationFrame(() => input.setSelectionRange(start + 1, start + 1));
-                  }
-                }}
-                placeholder={memoPlaceholder}
-                hasSpellCheck={false}
-              />
-              {search.isSearchOpen && search.matches.length > 0 && (
-                <Text
-                  ref={highlightLayerRef}
-                  as="p"
-                  className="memo-highlight-layer"
-                  aria-hidden="true"
-                >
-                  {renderSearchHighlights(memo, search.matches, search.selectedMatchIndex)}
-                </Text>
-              )}
+                {search.isSearchOpen && search.matches.length > 0 && (
+                  <Text
+                    ref={highlightLayerRef}
+                    as="p"
+                    className="memo-highlight-layer"
+                    aria-hidden="true"
+                  >
+                    {renderSearchHighlights(memo, search.matches, search.selectedMatchIndex)}
+                  </Text>
+                )}
+              </VStack>
             </VStack>
+          ) : (
+            <Suspense fallback={<NoteListLoading />}>
+              <NoteList
+                onOpenNote={requestOpenNote}
+                onCreateNew={requestNewMemo}
+                onNoteDeleted={handleNoteDeleted}
+                onDialogOpenChange={onListDialogOpenChange}
+                isSaving={isSaving}
+              />
+            </Suspense>
+          )}
+          <HStack className="app-footer" justify="between" vAlign="center" wrap="wrap">
+            <Text color="secondary">
+              {currentPage === "memo" ? (
+                <>
+                  {" "}
+                  <kbd>Ctrl+S</kbd> 保存　|　<kbd>Ctrl+Shift+S</kbd> 新規メモ保存　|　
+                  <kbd>Ctrl+N</kbd> 新規　|　<kbd>Ctrl+F</kbd> 検索{" "}
+                </>
+              ) : (
+                <>
+                  <kbd>↑</kbd>
+                  <kbd>↓</kbd> 選択　|　<kbd>Enter</kbd> 開く　|　<kbd>D</kbd> 削除　|　
+                  <kbd>Ctrl+Shift+D</kbd> 即時削除
+                </>
+              )}
+            </Text>
+            {currentPage === "memo" && (
+              <Text color="secondary">{countCharacters(memo).toLocaleString("ja-JP")} 文字</Text>
+            )}
+          </HStack>
+        </Card>
+        <Text className="page-shortcuts" color="secondary">
+          {currentPage === "memo" ? (
+            <>
+              <kbd>Esc</kbd> 閉じる　|　<kbd>Ctrl+L</kbd> メモ一覧
+            </>
+          ) : (
+            <>
+              <kbd>Esc</kbd> | <kbd>Ctrl+L</kbd> 戻る
+            </>
+          )}
+        </Text>
 
-          </VStack>
-        ) : (
-          <Suspense fallback={<NoteListLoading />}>
-            <NoteList
-              onOpenNote={requestOpenNote}
-              onCreateNew={requestNewMemo}
-              onNoteDeleted={handleNoteDeleted}
-              onDialogOpenChange={onListDialogOpenChange}
+        {(pendingAction !== null || isQuitDialogOpen) && (
+          <Suspense fallback={null}>
+            <AppDialogs
+              pendingAction={pendingAction}
+              onCancelPendingAction={cancelPendingAction}
+              onConfirmPendingAction={confirmPendingAction}
+              isQuitDialogOpen={isQuitDialogOpen}
+              quitError={quitError}
               isSaving={isSaving}
+              onSaveAndQuit={saveAndQuit}
+              onDiscardAndQuit={discardAndQuit}
+              onCancelQuit={cancelQuit}
             />
           </Suspense>
         )}
-        <HStack className="app-footer" justify="between" vAlign="center" wrap="wrap">
-          <Text color="secondary">
-            {currentPage === "memo" ? (
-              <> <kbd>Ctrl+S</kbd> 保存　|　<kbd>Ctrl+Shift+S</kbd> 新規メモ保存　|　<kbd>Ctrl+N</kbd> 新規　|　<kbd>Ctrl+F</kbd> 検索 </>
-            ) : (
-              <><kbd>↑</kbd><kbd>↓</kbd> 選択　|　<kbd>Enter</kbd> 開く　|　<kbd>D</kbd> 削除　|　<kbd>Ctrl+Shift+D</kbd> 即時削除</>
-            )}
-          </Text>
-          {currentPage === "memo" && <Text color="secondary">{countCharacters(memo).toLocaleString("ja-JP")} 文字</Text>}
-        </HStack>
-      </Card>
-      <Text className="page-shortcuts" color="secondary">
-        {currentPage === "memo"
-          ? <><kbd>Esc</kbd> 閉じる　|　<kbd>Ctrl+L</kbd> メモ一覧</>
-          : <><kbd>Esc</kbd> | <kbd>Ctrl+L</kbd> 戻る</>}
-      </Text>
-
-      {(pendingAction !== null || isQuitDialogOpen) && (
-        <Suspense fallback={null}>
-          <AppDialogs
-            pendingAction={pendingAction}
-            onCancelPendingAction={cancelPendingAction}
-            onConfirmPendingAction={confirmPendingAction}
-            isQuitDialogOpen={isQuitDialogOpen}
-            quitError={quitError}
-            isSaving={isSaving}
-            onSaveAndQuit={saveAndQuit}
-            onDiscardAndQuit={discardAndQuit}
-            onCancelQuit={cancelQuit}
-          />
-        </Suspense>
-      )}
-    </VStack>
+      </VStack>
     </Theme>
   );
 }

@@ -66,7 +66,9 @@ export function useAppUpdate() {
           setUpdateProgress(totalBytes ? 0 : null);
         } else if (event.event === "Progress") {
           downloadedBytes += event.data.chunkLength;
-          setUpdateProgress(totalBytes ? Math.min(100, Math.round(downloadedBytes / totalBytes * 100)) : null);
+          setUpdateProgress(
+            totalBytes ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100)) : null,
+          );
         } else if (event.event === "Finished") {
           setUpdateProgress(100);
         }
@@ -105,7 +107,9 @@ export function useAppUpdate() {
    * 戻り値は、デバッグ表示を消したか、未保存確認が必要か、
    * そのまま終了処理へ進んでよいか、対象が無いかを示します。
    */
-  async function prepareInstall(isDirty: boolean): Promise<"deferred" | "needs-confirmation" | "ready" | "none"> {
+  async function prepareInstall(
+    isDirty: boolean,
+  ): Promise<"deferred" | "needs-confirmation" | "ready" | "none"> {
     if (isDebugUpdate) {
       await deferUpdate();
       return "deferred";

@@ -29,7 +29,11 @@ export function renderSearchHighlights(
   matches.forEach((match, index) => {
     if (match.start > previousEnd) parts.push(text.slice(previousEnd, match.start));
     parts.push(
-      <mark className="memo-search-highlight" data-active={index === activeMatchIndex} key={match.start}>
+      <mark
+        className="memo-search-highlight"
+        data-active={index === activeMatchIndex}
+        key={match.start}
+      >
         {text.slice(match.start, match.end)}
       </mark>,
     );
