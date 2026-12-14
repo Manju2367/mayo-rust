@@ -3,9 +3,7 @@
 ## プロジェクト概要
 
 - このプロジェクトは前プロジェクト「Mayo（旧Mayo）」をRustへ移行・開発を続けるプロジェクト。
-- 旧Mayoは NodeJS + Electron + Typescript + Vue.js + Vite の構成。
 - Mayo-rustは Rust + Tauri + Typescript + React + Astryx + Vite の構成。
-- 旧Mayoの参照先は"C:\workspace\projects\desktop_apps\mayo"
 
 ## 1. 基本方針
 
