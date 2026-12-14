@@ -12,7 +12,10 @@ interface MemoSearchRefs {
  * フォーカス移動、置換操作）をまとめたフックです。
  * エディタ側のrefは呼び出し側から渡してもらいます。
  */
-export function useMemoSearch(memo: string, { memoInput, memoEditor, highlightLayer }: MemoSearchRefs) {
+export function useMemoSearch(
+  memo: string,
+  { memoInput, memoEditor, highlightLayer }: MemoSearchRefs,
+) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isReplaceOpen, setIsReplaceOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -153,9 +156,10 @@ export function useMemoSearch(memo: string, { memoInput, memoEditor, highlightLa
     input.focus();
     input.setSelectionRange(start, end);
     // 空文字への置換は選択範囲の削除として実行します（undo履歴に乗ります）。
-    const inserted = text === ""
-      ? document.execCommand("delete")
-      : document.execCommand("insertText", false, text);
+    const inserted =
+      text === ""
+        ? document.execCommand("delete")
+        : document.execCommand("insertText", false, text);
     if (previousFocus instanceof HTMLElement) previousFocus.focus();
     return inserted;
   }
@@ -191,8 +195,14 @@ export function useMemoSearch(memo: string, { memoInput, memoEditor, highlightLa
   function handleSearchKeyDown(event: KeyboardEvent): boolean {
     const key = event.key.toLowerCase();
     const hasModifier = event.ctrlKey || event.metaKey;
-    if (hasModifier && !event.altKey && !event.shiftKey && key === "z"
-      && (document.activeElement === replaceButton.current || document.activeElement === replaceAllButton.current)) {
+    if (
+      hasModifier &&
+      !event.altKey &&
+      !event.shiftKey &&
+      key === "z" &&
+      (document.activeElement === replaceButton.current ||
+        document.activeElement === replaceAllButton.current)
+    ) {
       event.preventDefault();
       const undoFocusTarget = document.activeElement;
       memoInput.current?.focus();
@@ -203,7 +213,9 @@ export function useMemoSearch(memo: string, { memoInput, memoEditor, highlightLa
     if (isSearchOpenRef.current && event.key === "Tab") {
       const focusable = [
         searchInput.current,
-        ...(isReplaceOpenRef.current ? [replaceInput.current, replaceButton.current, replaceAllButton.current] : []),
+        ...(isReplaceOpenRef.current
+          ? [replaceInput.current, replaceButton.current, replaceAllButton.current]
+          : []),
         previousMatchButton.current,
         nextMatchButton.current,
         closeSearchButton.current,
@@ -212,9 +224,12 @@ export function useMemoSearch(memo: string, { memoInput, memoEditor, highlightLa
       if (focusable.length === 0) return false;
       event.preventDefault();
       const currentIndex = focusable.findIndex((element) => element === document.activeElement);
-      const nextIndex = currentIndex === -1
-        ? (event.shiftKey ? focusable.length - 1 : 0)
-        : (currentIndex + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length;
+      const nextIndex =
+        currentIndex === -1
+          ? event.shiftKey
+            ? focusable.length - 1
+            : 0
+          : (currentIndex + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length;
       focusable[nextIndex]?.focus();
       return true;
     }

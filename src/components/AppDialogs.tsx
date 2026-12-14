@@ -7,7 +7,6 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import type { NoteDocument } from "../api";
 
-
 export type PendingAction = { type: "open"; note: NoteDocument } | { type: "new" };
 
 interface AppDialogsProps {
@@ -33,9 +32,10 @@ function AppDialogs({
   onDiscardAndQuit,
   onCancelQuit,
 }: AppDialogsProps) {
-  const discardDescription = pendingAction?.type === "open"
-    ? `保存されていない変更があります。「${pendingAction.note.filename}」を開くと、現在の編集内容は失われます。`
-    : "保存されていない変更があります。新しいメモを作成すると、現在の編集内容は失われます。";
+  const discardDescription =
+    pendingAction?.type === "open"
+      ? `保存されていない変更があります。「${pendingAction.note.filename}」を開くと、現在の編集内容は失われます。`
+      : "保存されていない変更があります。新しいメモを作成すると、現在の編集内容は失われます。";
 
   return (
     <>

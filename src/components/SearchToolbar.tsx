@@ -49,16 +49,16 @@ function SearchToolbar({ search }: SearchToolbarProps) {
           onEnter={() => moveSearchMatch(1)}
         />
         <Text className="memo-search-count" color="secondary" aria-live="polite">
-          {matches.length === 0
-            ? "一致なし"
-            : `${selectedMatchIndex + 1} / ${matches.length}`}
+          {matches.length === 0 ? "一致なし" : `${selectedMatchIndex + 1} / ${matches.length}`}
         </Text>
         <Tooltip content="前へ" focusTrigger="never" touchTrigger="none">
           <IconButton
             ref={refs.previousMatchButton}
             label="前へ"
             size="sm"
-            icon={<img className="memo-search-icon memo-search-icon--previous" src={arrowIcon} alt="" />}
+            icon={
+              <img className="memo-search-icon memo-search-icon--previous" src={arrowIcon} alt="" />
+            }
             variant="secondary"
             isDisabled={matches.length === 0}
             onClick={() => moveSearchMatch(-1)}
@@ -69,7 +69,9 @@ function SearchToolbar({ search }: SearchToolbarProps) {
             ref={refs.nextMatchButton}
             label="次へ"
             size="sm"
-            icon={<img className="memo-search-icon memo-search-icon--next" src={arrowIcon} alt="" />}
+            icon={
+              <img className="memo-search-icon memo-search-icon--next" src={arrowIcon} alt="" />
+            }
             variant="secondary"
             isDisabled={matches.length === 0}
             onClick={() => moveSearchMatch(1)}

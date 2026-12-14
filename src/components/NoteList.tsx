@@ -44,7 +44,13 @@ function formatUpdatedAt(timestamp: number) {
   });
 }
 
-function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, isSaving }: NoteListProps) {
+function NoteList({
+  onOpenNote,
+  onCreateNew,
+  onNoteDeleted,
+  onDialogOpenChange,
+  isSaving,
+}: NoteListProps) {
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -86,7 +92,9 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
   useEffect(() => {
     if (pendingDelete === null) return;
     const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]');
-    const buttons = Array.from(dialog?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+    const buttons = Array.from(
+      dialog?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [],
+    );
     if (buttons.length === 0) return;
 
     buttons[0].focus();
@@ -94,9 +102,12 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
       if (event.key !== "Tab") return;
       const activeIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
       const direction = event.shiftKey ? -1 : 1;
-      const nextIndex = activeIndex < 0
-        ? (direction === 1 ? 0 : buttons.length - 1)
-        : (activeIndex + direction + buttons.length) % buttons.length;
+      const nextIndex =
+        activeIndex < 0
+          ? direction === 1
+            ? 0
+            : buttons.length - 1
+          : (activeIndex + direction + buttons.length) % buttons.length;
       event.preventDefault();
       buttons[nextIndex].focus();
     }
@@ -118,7 +129,10 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
     defaultSort: [{ sortKey: "updatedAt", direction: "descending" }],
     comparators: {
       filename: (left, right) =>
-        left.filename.localeCompare(right.filename, "ja-JP", { numeric: true, sensitivity: "base" }),
+        left.filename.localeCompare(right.filename, "ja-JP", {
+          numeric: true,
+          sensitivity: "base",
+        }),
     },
   });
   const sortPlugin = useTableSortable<NoteTableRow, SortKey>(sortConfig);
@@ -132,85 +146,98 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
     filenameButtonsRef.current.get(filename)?.focus();
   }
 
-  const handleOpenNote = useCallback(async (note: NoteSummary) => {
-    if (openingFilename) return;
+  const handleOpenNote = useCallback(
+    async (note: NoteSummary) => {
+      if (openingFilename) return;
 
-    setOpeningFilename(note.filename);
-    setOpenError("");
-    try {
-      const document = await openNote(note.filename);
-      setOpeningFilename(null);
-      onOpenNote(document);
-    } catch (error) {
-      setOpenError(getErrorMessage(error, "メモを開けませんでした。"));
-      setOpeningFilename(null);
-    }
-  }, [onOpenNote, openingFilename]);
+      setOpeningFilename(note.filename);
+      setOpenError("");
+      try {
+        const document = await openNote(note.filename);
+        setOpeningFilename(null);
+        onOpenNote(document);
+      } catch (error) {
+        setOpenError(getErrorMessage(error, "メモを開けませんでした。"));
+        setOpeningFilename(null);
+      }
+    },
+    [onOpenNote, openingFilename],
+  );
 
-  const requestDelete = useCallback((note: NoteSummary) => {
-    if (isDeleting || isSaving) return;
-    setDeleteError("");
-    setPendingDelete(note);
-  }, [isDeleting, isSaving]);
+  const requestDelete = useCallback(
+    (note: NoteSummary) => {
+      if (isDeleting || isSaving) return;
+      setDeleteError("");
+      setPendingDelete(note);
+    },
+    [isDeleting, isSaving],
+  );
 
-  const columns = useMemo<TableColumn<NoteTableRow>[]>(() => [
-    {
-      key: "filename",
-      header: "ファイル名",
-      width: proportional(1),
-      sortable: true,
-      renderCell: (note) => (
-        <Button
-          ref={(button) => {
-            if (button) filenameButtonsRef.current.set(note.filename, button);
-            else filenameButtonsRef.current.delete(note.filename);
-          }}
-          label={note.filename}
-          className="note-filename-button"
-          variant="ghost"
-          tabIndex={-1}
-          width="100%"
-          isDisabled={openingFilename !== null}
-          isLoading={openingFilename === note.filename}
-          onFocus={() => setSelectedFilename(note.filename)}
-          onClick={() => void handleOpenNote(note)}
-        />
-      ),
-    },
-    {
-      key: "updatedAt",
-      header: "更新日時",
-      width: proportional(1),
-      sortable: true,
-      renderCell: (note) => (
-        <Button
-          label={formatUpdatedAt(note.updatedAt)}
-          variant="ghost"
-          tabIndex={-1}
-          isDisabled={openingFilename !== null}
-          onFocus={() => setSelectedFilename(note.filename)}
-          onClick={() => void handleOpenNote(note)}
-        />
-      ),
-    },
-    {
-      key: "actions",
-      header: "操作",
-      width: pixel(48),
-      renderCell: (note) => (
-        <IconButton
-          label="削除"
-          icon={<Text as="span" className="note-delete-icon">{null}</Text>}
-          className="note-delete-button"
-          variant="destructive"
-          size="sm"
-          tabIndex={-1}
-          isDisabled={isDeleting || isSaving}
-          onClick={() => requestDelete(note)}
-        />
-      ),
-    },
-  ], [isDeleting, isSaving, handleOpenNote, openingFilename, requestDelete]);
+  const columns = useMemo<TableColumn<NoteTableRow>[]>(
+    () => [
+      {
+        key: "filename",
+        header: "ファイル名",
+        width: proportional(1),
+        sortable: true,
+        renderCell: (note) => (
+          <Button
+            ref={(button) => {
+              if (button) filenameButtonsRef.current.set(note.filename, button);
+              else filenameButtonsRef.current.delete(note.filename);
+            }}
+            label={note.filename}
+            className="note-filename-button"
+            variant="ghost"
+            tabIndex={-1}
+            width="100%"
+            isDisabled={openingFilename !== null}
+            isLoading={openingFilename === note.filename}
+            onFocus={() => setSelectedFilename(note.filename)}
+            onClick={() => void handleOpenNote(note)}
+          />
+        ),
+      },
+      {
+        key: "updatedAt",
+        header: "更新日時",
+        width: proportional(1),
+        sortable: true,
+        renderCell: (note) => (
+          <Button
+            label={formatUpdatedAt(note.updatedAt)}
+            variant="ghost"
+            tabIndex={-1}
+            isDisabled={openingFilename !== null}
+            onFocus={() => setSelectedFilename(note.filename)}
+            onClick={() => void handleOpenNote(note)}
+          />
+        ),
+      },
+      {
+        key: "actions",
+        header: "操作",
+        width: pixel(48),
+        renderCell: (note) => (
+          <IconButton
+            label="削除"
+            icon={
+              <Text as="span" className="note-delete-icon">
+                {null}
+              </Text>
+            }
+            className="note-delete-button"
+            variant="destructive"
+            size="sm"
+            tabIndex={-1}
+            isDisabled={isDeleting || isSaving}
+            onClick={() => requestDelete(note)}
+          />
+        ),
+      },
+    ],
+    [isDeleting, isSaving, handleOpenNote, openingFilename, requestDelete],
+  );
 
   async function deletePendingNote() {
     if (!pendingDelete || isDeleting || isSaving) return;
@@ -259,9 +286,12 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
       if (sortedData.length === 0) return;
       event.preventDefault();
       const direction = event.key === "ArrowDown" ? 1 : -1;
-      const nextIndex = selectedIndex < 0
-        ? (direction === 1 ? 0 : sortedData.length - 1)
-        : (selectedIndex + direction + sortedData.length) % sortedData.length;
+      const nextIndex =
+        selectedIndex < 0
+          ? direction === 1
+            ? 0
+            : sortedData.length - 1
+          : (selectedIndex + direction + sortedData.length) % sortedData.length;
       focusNote(sortedData[nextIndex].filename);
       return;
     }
@@ -271,10 +301,17 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
     if (event.key === "Enter" && rowButton?.closest("tbody")) {
       event.preventDefault();
       void handleOpenNote(selected);
-    } else if ((event.key.toLowerCase() === "d" && !event.ctrlKey && !event.metaKey) || event.key === "Delete") {
+    } else if (
+      (event.key.toLowerCase() === "d" && !event.ctrlKey && !event.metaKey) ||
+      event.key === "Delete"
+    ) {
       event.preventDefault();
       requestDelete(selected);
-    } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "d") {
+    } else if (
+      (event.ctrlKey || event.metaKey) &&
+      event.shiftKey &&
+      event.key.toLowerCase() === "d"
+    ) {
       event.preventDefault();
       void deleteNoteImmediately(selected);
     }
@@ -295,14 +332,19 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
       gap={3}
       onKeyDownCapture={(event) => {
         if (event.key !== "Tab" || pendingDelete !== null) return;
-        const headers = Array.from(panelRef.current?.querySelectorAll<HTMLElement>("thead button") ?? []);
+        const headers = Array.from(
+          panelRef.current?.querySelectorAll<HTMLElement>("thead button") ?? [],
+        );
         if (headers.length === 0) return;
         event.preventDefault();
         const currentIndex = headers.indexOf(document.activeElement as HTMLElement);
         const direction = event.shiftKey ? -1 : 1;
-        const nextIndex = currentIndex < 0
-          ? (direction === 1 ? 0 : headers.length - 1)
-          : (currentIndex + direction + headers.length) % headers.length;
+        const nextIndex =
+          currentIndex < 0
+            ? direction === 1
+              ? 0
+              : headers.length - 1
+            : (currentIndex + direction + headers.length) % headers.length;
         headers[nextIndex].focus();
       }}
       onKeyDown={handleListKeydown}
@@ -319,7 +361,12 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
       ) : loadError ? (
         <VStack gap={2}>
           <Text role="alert">{loadError}</Text>
-          <Button label="再読み込み" variant="secondary" tabIndex={-1} onClick={() => void loadNotes()} />
+          <Button
+            label="再読み込み"
+            variant="secondary"
+            tabIndex={-1}
+            onClick={() => void loadNotes()}
+          />
         </VStack>
       ) : (
         <Table
@@ -335,14 +382,20 @@ function NoteList({ onOpenNote, onCreateNew, onNoteDeleted, onDialogOpenChange, 
             <EmptyState
               title="保存されたメモはありません"
               description="新しいメモを作成すると、ここに表示されます。"
-              actions={<Button label="メモを書く" variant="primary" tabIndex={-1} onClick={onCreateNew} />}
+              actions={
+                <Button label="メモを書く" variant="primary" tabIndex={-1} onClick={onCreateNew} />
+              }
               isCompact
             />
           }
         />
       )}
 
-      {openingFilename && <Text role="status" aria-live="polite">メモを開いています…</Text>}
+      {openingFilename && (
+        <Text role="status" aria-live="polite">
+          メモを開いています…
+        </Text>
+      )}
       {openError && <Text role="alert">{openError}</Text>}
       {deleteError && !pendingDelete && <Text role="alert">{deleteError}</Text>}
 
