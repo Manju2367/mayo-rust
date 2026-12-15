@@ -302,7 +302,7 @@ function NoteList({
       event.preventDefault();
       void handleOpenNote(selected);
     } else if (
-      (event.key.toLowerCase() === "d" && !event.ctrlKey && !event.metaKey) ||
+      ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "d") ||
       event.key === "Delete"
     ) {
       event.preventDefault();

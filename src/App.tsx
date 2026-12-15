@@ -274,7 +274,8 @@ function App() {
               ) : (
                 <>
                   <kbd>↑</kbd>
-                  <kbd>↓</kbd> 選択　|　<kbd>Enter</kbd> 開く　|　<kbd>D</kbd> 削除　|　
+                  <kbd>↓</kbd> 選択　|　<kbd>Enter</kbd> 開く　|　<kbd>Ctrl+D</kbd> |{" "}
+                  <kbd>Delete</kbd> 削除　|　
                   <kbd>Ctrl+Shift+D</kbd> 即時削除
                 </>
               )}
