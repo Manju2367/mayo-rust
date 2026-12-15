@@ -12,6 +12,17 @@ export interface NoteSummary {
   updatedAt: number;
 }
 
+/** スニペットの1区間です。一致部分はハイライト表示します。 */
+export interface SnippetSegment {
+  text: string;
+  isMatch: boolean;
+}
+
+/** 全文検索の1件です。タイトル一致のときはスニペットを持ちません。 */
+export interface NoteSearchResult extends NoteSummary {
+  snippet: SnippetSegment[] | null;
+}
+
 export type ThemeMode = "light" | "dark";
 
 /** メモを保存し、保存後のファイル名を返します。 */
@@ -27,6 +38,11 @@ export function saveNoteAsNew(note: string, currentFilename: string | null): Pro
 /** 更新日時の新しい順でメモ一覧を返します。 */
 export function listNotes(): Promise<NoteSummary[]> {
   return invoke<NoteSummary[]>("list_notes");
+}
+
+/** タイトルと本文を部分一致検索し、一致したメモを返します。 */
+export function searchNotes(query: string): Promise<NoteSearchResult[]> {
+  return invoke<NoteSearchResult[]>("search_notes", { query });
 }
 
 /** 指定したファイル名のメモを読み込みます。 */
