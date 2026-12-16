@@ -44,6 +44,45 @@ interface NoteListProps {
 
 type SortKey = "filename" | "updatedAt";
 
+/** ファイル名の中で検索語に一致した部分をハイライトして返します。 */
+function renderFilenameHighlights(filename: string, query: string) {
+  const terms = query.split(/\s+/u).filter((term) => term !== "");
+  if (terms.length === 0) return filename;
+  const lowerFilename = filename.toLowerCase();
+  const ranges: [number, number][] = [];
+  for (const term of terms) {
+    const lowerTerm = term.toLowerCase();
+    let from = 0;
+    for (;;) {
+      const start = lowerFilename.indexOf(lowerTerm, from);
+      if (start < 0) break;
+      ranges.push([start, start + lowerTerm.length]);
+      from = start + lowerTerm.length;
+    }
+  }
+  if (ranges.length === 0) return filename;
+  ranges.sort((left, right) => left[0] - right[0]);
+  const merged: [number, number][] = [];
+  for (const range of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
+    else merged.push([...range]);
+  }
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  merged.forEach(([start, end], index) => {
+    if (cursor < start) parts.push(filename.slice(cursor, start));
+    parts.push(
+      <mark key={index} className="memo-search-highlight">
+        {filename.slice(start, end)}
+      </mark>,
+    );
+    cursor = end;
+  });
+  if (cursor < filename.length) parts.push(filename.slice(cursor));
+  return parts;
+}
+
 function formatUpdatedAt(timestamp: number) {
   return new Date(timestamp).toLocaleString("ja-JP", {
     year: "numeric",
@@ -244,7 +283,9 @@ function NoteList({
               isLoading={openingFilename === note.filename}
               onFocus={() => setSelectedFilename(note.filename)}
               onClick={() => void handleOpenNote(note)}
-            />
+            >
+              {isSearching ? renderFilenameHighlights(note.filename, searchQuery) : note.filename}
+            </Button>
             {note.snippet && (
               <Text as="span" color="secondary" className="note-snippet">
                 {note.snippet.map((segment, index) =>
@@ -299,7 +340,15 @@ function NoteList({
         ),
       },
     ],
-    [isDeleting, isSaving, handleOpenNote, openingFilename, requestDelete],
+    [
+      isDeleting,
+      isSaving,
+      handleOpenNote,
+      openingFilename,
+      requestDelete,
+      isSearching,
+      searchQuery,
+    ],
   );
 
   async function deletePendingNote() {
@@ -439,7 +488,7 @@ function NoteList({
       }}
       onKeyDown={handleListKeydown}
     >
-      <HStack gap={3} vAlign="center" justify="between" wrap="wrap">
+      <HStack gap={3} vAlign="end" justify="between" wrap="wrap">
         <VStack gap={0.5}>
           <Heading level={2}>保存したメモ</Heading>
           <Text color="secondary">
