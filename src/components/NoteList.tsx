@@ -505,6 +505,7 @@ function NoteList({
           label="メモを検索"
           isLabelHidden
           type="search"
+          autoComplete="off"
           placeholder="メモを検索"
           tabIndex={-1}
           value={searchQuery}
