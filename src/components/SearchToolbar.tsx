@@ -43,6 +43,7 @@ function SearchToolbar({ search }: SearchToolbarProps) {
           label="検索"
           isLabelHidden
           type="search"
+          autoComplete="off"
           placeholder="検索"
           value={searchQuery}
           onChange={changeSearchQuery}
@@ -97,6 +98,7 @@ function SearchToolbar({ search }: SearchToolbarProps) {
             label="置換後の文字列"
             isLabelHidden
             placeholder="置換後の文字列"
+            autoComplete="off"
             value={replaceText}
             onChange={setReplaceText}
           />
