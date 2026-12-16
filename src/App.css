@@ -169,7 +169,8 @@ html[data-theme="dark"] .memo-search-icon {
 }
 
 .note-list-panel {
-  max-height: 65vh;
+  /* 検索結果の件数で全体が動かないよう、高さを固定します。 */
+  height: 65vh;
   overflow-y: auto;
   min-width: 0;
   overflow-x: hidden;
