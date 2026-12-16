@@ -112,8 +112,11 @@ function App() {
       create: requestNewMemo,
       toggleList: () => setCurrentPage((page) => (page === "memo" ? "list" : "memo")),
       find: () => {
-        if (currentPage !== "memo") return;
-        search.openSearch();
+        if (currentPage === "memo") {
+          search.openSearch();
+        } else {
+          document.getElementById("note-search-input")?.focus();
+        }
       },
       escape: () => {
         if (search.isSearchOpen) {
@@ -276,7 +279,7 @@ function App() {
                   <kbd>↑</kbd>
                   <kbd>↓</kbd> 選択　|　<kbd>Enter</kbd> 開く　|　<kbd>Ctrl+D</kbd> |{" "}
                   <kbd>Delete</kbd> 削除　|　
-                  <kbd>Ctrl+Shift+D</kbd> 即時削除
+                  <kbd>Ctrl+Shift+D</kbd> 即時削除　|　<kbd>Ctrl+F</kbd> 検索
                 </>
               )}
             </Text>

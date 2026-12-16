@@ -85,6 +85,7 @@ pub fn run() {
             notes::save_note,
             notes::save_note_as_new,
             notes::list_notes,
+            notes::search_notes,
             notes::open_note,
             notes::delete_note,
             settings::load_theme_mode,

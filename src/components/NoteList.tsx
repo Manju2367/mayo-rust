@@ -6,10 +6,19 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 import NoteListLoading from "./NoteListLoading";
 import { getErrorMessage } from "../errors";
-import { deleteNote, listNotes, openNote, type NoteDocument, type NoteSummary } from "../api";
+import {
+  deleteNote,
+  listNotes,
+  openNote,
+  searchNotes,
+  type NoteDocument,
+  type NoteSearchResult,
+  type NoteSummary,
+} from "../api";
 import {
   pixel,
   proportional,
@@ -21,6 +30,7 @@ import {
 
 interface NoteTableRow extends NoteSummary, Record<string, unknown> {
   actions: string;
+  snippet: NoteSearchResult["snippet"];
 }
 
 interface NoteListProps {
@@ -33,6 +43,45 @@ interface NoteListProps {
 }
 
 type SortKey = "filename" | "updatedAt";
+
+/** ファイル名の中で検索語に一致した部分をハイライトして返します。 */
+function renderFilenameHighlights(filename: string, query: string) {
+  const terms = query.split(/\s+/u).filter((term) => term !== "");
+  if (terms.length === 0) return filename;
+  const lowerFilename = filename.toLowerCase();
+  const ranges: [number, number][] = [];
+  for (const term of terms) {
+    const lowerTerm = term.toLowerCase();
+    let from = 0;
+    for (;;) {
+      const start = lowerFilename.indexOf(lowerTerm, from);
+      if (start < 0) break;
+      ranges.push([start, start + lowerTerm.length]);
+      from = start + lowerTerm.length;
+    }
+  }
+  if (ranges.length === 0) return filename;
+  ranges.sort((left, right) => left[0] - right[0]);
+  const merged: [number, number][] = [];
+  for (const range of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
+    else merged.push([...range]);
+  }
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  merged.forEach(([start, end], index) => {
+    if (cursor < start) parts.push(filename.slice(cursor, start));
+    parts.push(
+      <mark key={index} className="memo-search-highlight">
+        {filename.slice(start, end)}
+      </mark>,
+    );
+    cursor = end;
+  });
+  if (cursor < filename.length) parts.push(filename.slice(cursor));
+  return parts;
+}
 
 function formatUpdatedAt(timestamp: number) {
   return new Date(timestamp).toLocaleString("ja-JP", {
@@ -60,6 +109,11 @@ function NoteList({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [selectedFilename, setSelectedFilename] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<NoteSearchResult[] | null>(null);
+  const [searchError, setSearchError] = useState("");
+  // 古い検索の結果で新しい検索を上書きしないための世代番号です。
+  const searchGenerationRef = useRef(0);
   const panelRef = useRef<HTMLElement>(null);
   // 表示文字列から行を逆引きせず、ファイル名でボタンを引けるようにします。
   const filenameButtonsRef = useRef(new Map<string, HTMLButtonElement>());
@@ -84,6 +138,30 @@ function NoteList({
   useEffect(() => {
     void loadNotes();
   }, [loadNotes]);
+
+  const isSearching = searchQuery.trim() !== "";
+  useEffect(() => {
+    const generation = ++searchGenerationRef.current;
+    if (!isSearching) {
+      setSearchResults(null);
+      setSearchError("");
+      return;
+    }
+    // 入力が落ち着いてから検索し、途中の入力では前の検索を破棄します。
+    const timer = window.setTimeout(() => {
+      searchNotes(searchQuery)
+        .then((results) => {
+          if (searchGenerationRef.current !== generation) return;
+          setSearchResults(results);
+          setSearchError("");
+        })
+        .catch((error: unknown) => {
+          if (searchGenerationRef.current !== generation) return;
+          setSearchError(getErrorMessage(error, "メモを検索できませんでした。"));
+        });
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [isSearching, searchQuery]);
 
   useEffect(() => {
     panelRef.current?.focus();
@@ -119,13 +197,23 @@ function NoteList({
     for (const [filename, button] of filenameButtonsRef.current) {
       button.closest("tr")?.toggleAttribute("data-selected", filename === selectedFilename);
     }
-    if (selectedFilename !== null) {
+    // 検索窓を編集中は、結果が更新されてもフォーカスを奪いません。
+    if (selectedFilename !== null && document.activeElement?.id !== "note-search-input") {
       filenameButtonsRef.current.get(selectedFilename)?.focus();
     }
-  }, [selectedFilename, notes]);
+  }, [selectedFilename, notes, searchResults]);
 
+  const displayNotes: NoteSearchResult[] =
+    isSearching && searchResults !== null
+      ? searchResults
+      : notes.map((note) => ({ ...note, snippet: null }));
   const { sortedData, sortConfig } = useTableSortableState<NoteTableRow, SortKey>({
-    data: useMemo(() => notes.map((note) => ({ ...note, actions: "" })), [notes]),
+    data: useMemo(
+      () => displayNotes.map((note) => ({ ...note, actions: "" })),
+      // displayNotesは毎回作り直されるため、元の2つを依存にします。
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [notes, searchResults, isSearching],
+    ),
     defaultSort: [{ sortKey: "updatedAt", direction: "descending" }],
     comparators: {
       filename: (left, right) =>
@@ -181,21 +269,38 @@ function NoteList({
         width: proportional(1),
         sortable: true,
         renderCell: (note) => (
-          <Button
-            ref={(button) => {
-              if (button) filenameButtonsRef.current.set(note.filename, button);
-              else filenameButtonsRef.current.delete(note.filename);
-            }}
-            label={note.filename}
-            className="note-filename-button"
-            variant="ghost"
-            tabIndex={-1}
-            width="100%"
-            isDisabled={openingFilename !== null}
-            isLoading={openingFilename === note.filename}
-            onFocus={() => setSelectedFilename(note.filename)}
-            onClick={() => void handleOpenNote(note)}
-          />
+          <VStack gap={0}>
+            <Button
+              ref={(button) => {
+                if (button) filenameButtonsRef.current.set(note.filename, button);
+                else filenameButtonsRef.current.delete(note.filename);
+              }}
+              label={note.filename}
+              className="note-filename-button"
+              variant="ghost"
+              tabIndex={-1}
+              width="100%"
+              isDisabled={openingFilename !== null}
+              isLoading={openingFilename === note.filename}
+              onFocus={() => setSelectedFilename(note.filename)}
+              onClick={() => void handleOpenNote(note)}
+            >
+              {isSearching ? renderFilenameHighlights(note.filename, searchQuery) : note.filename}
+            </Button>
+            {note.snippet && (
+              <Text as="span" color="secondary" className="note-snippet">
+                {note.snippet.map((segment, index) =>
+                  segment.isMatch ? (
+                    <mark key={index} className="memo-search-highlight">
+                      {segment.text}
+                    </mark>
+                  ) : (
+                    <span key={index}>{segment.text}</span>
+                  ),
+                )}
+              </Text>
+            )}
+          </VStack>
         ),
       },
       {
@@ -236,7 +341,15 @@ function NoteList({
         ),
       },
     ],
-    [isDeleting, isSaving, handleOpenNote, openingFilename, requestDelete],
+    [
+      isDeleting,
+      isSaving,
+      handleOpenNote,
+      openingFilename,
+      requestDelete,
+      isSearching,
+      searchQuery,
+    ],
   );
 
   async function deletePendingNote() {
@@ -249,6 +362,11 @@ function NoteList({
       await deleteNote(note.filename);
       const remaining = sortedData.filter((item) => item.filename !== note.filename);
       setNotes((currentNotes) => currentNotes.filter((item) => item.filename !== note.filename));
+      setSearchResults((currentResults) =>
+        currentResults === null
+          ? null
+          : currentResults.filter((item) => item.filename !== note.filename),
+      );
       onNoteDeleted(note.filename);
       setPendingDelete(null);
       setSelectedFilename(remaining[0]?.filename ?? null);
@@ -267,6 +385,11 @@ function NoteList({
       await deleteNote(note.filename);
       const remaining = sortedData.filter((item) => item.filename !== note.filename);
       setNotes((currentNotes) => currentNotes.filter((item) => item.filename !== note.filename));
+      setSearchResults((currentResults) =>
+        currentResults === null
+          ? null
+          : currentResults.filter((item) => item.filename !== note.filename),
+      );
       onNoteDeleted(note.filename);
       setSelectedFilename(remaining[0]?.filename ?? null);
     } catch (error) {
@@ -277,6 +400,19 @@ function NoteList({
   }
 
   function handleListKeydown(event: React.KeyboardEvent<HTMLElement>) {
+    // 検索窓にフォーカスがある間はリストのショートカットを無効にし、
+    // Escでのみリストへフォーカスを戻します。検索語と結果は維持します。
+    if ((event.target as HTMLElement).id === "note-search-input") {
+      if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+        event.preventDefault();
+        if (selectedFilename !== null && filenameButtonsRef.current.has(selectedFilename)) {
+          filenameButtonsRef.current.get(selectedFilename)?.focus();
+        } else {
+          panelRef.current?.focus();
+        }
+      }
+      return;
+    }
     if (event.nativeEvent.isComposing || pendingDelete !== null) return;
     const target = event.target as HTMLElement;
     const rowButton = target.closest("button");
@@ -331,6 +467,10 @@ function NoteList({
       padding={4}
       gap={3}
       onKeyDownCapture={(event) => {
+        if ((event.target as HTMLElement).id === "note-search-input") {
+          if (event.key === "Tab") event.preventDefault();
+          return;
+        }
         if (event.key !== "Tab" || pendingDelete !== null) return;
         const headers = Array.from(
           panelRef.current?.querySelectorAll<HTMLElement>("thead button") ?? [],
@@ -349,12 +489,29 @@ function NoteList({
       }}
       onKeyDown={handleListKeydown}
     >
-      <HStack gap={3} vAlign="center" justify="between" wrap="wrap">
+      <HStack gap={3} vAlign="end" justify="between" wrap="wrap">
         <VStack gap={0.5}>
           <Heading level={2}>保存したメモ</Heading>
-          <Text color="secondary">{notes.length.toLocaleString("ja-JP")} 件</Text>
+          <Text color="secondary">
+            {isSearching && searchResults !== null
+              ? `${searchResults.length.toLocaleString("ja-JP")} 件 / 全${notes.length.toLocaleString("ja-JP")} 件`
+              : `${notes.length.toLocaleString("ja-JP")} 件`}
+          </Text>
         </VStack>
+        <TextInput
+          id="note-search-input"
+          containerClassName="note-search-input"
+          size="sm"
+          label="メモを検索"
+          isLabelHidden
+          type="search"
+          placeholder="メモを検索"
+          tabIndex={-1}
+          value={searchQuery}
+          onChange={setSearchQuery}
+        />
       </HStack>
+      {searchError && <Text role="alert">{searchError}</Text>}
 
       {isLoading ? (
         <NoteListLoading />
@@ -379,14 +536,27 @@ function NoteList({
           className="note-list-table"
           textOverflow="truncate"
           emptyState={
-            <EmptyState
-              title="保存されたメモはありません"
-              description="新しいメモを作成すると、ここに表示されます。"
-              actions={
-                <Button label="メモを書く" variant="primary" tabIndex={-1} onClick={onCreateNew} />
-              }
-              isCompact
-            />
+            isSearching ? (
+              <EmptyState
+                title="一致するメモがありません"
+                description="検索語を変えてみてください。"
+                isCompact
+              />
+            ) : (
+              <EmptyState
+                title="保存されたメモはありません"
+                description="新しいメモを作成すると、ここに表示されます。"
+                actions={
+                  <Button
+                    label="メモを書く"
+                    variant="primary"
+                    tabIndex={-1}
+                    onClick={onCreateNew}
+                  />
+                }
+                isCompact
+              />
+            )
           }
         />
       )}

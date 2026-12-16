@@ -52,7 +52,6 @@ export function useKeyboardShortcuts({
       if (currentPageRef.current === "memo" && onSearchKeyDownRef.current(event)) {
         return;
       } else if (hasModifier && !event.altKey && !event.shiftKey && key === "f") {
-        if (currentPageRef.current !== "memo") return;
         event.preventDefault();
         actionsRef.current.find();
       } else if (hasModifier && !event.altKey && event.shiftKey && key === "s") {
@@ -67,7 +66,14 @@ export function useKeyboardShortcuts({
       } else if (hasModifier && !event.altKey && !event.shiftKey && key === "l") {
         event.preventDefault();
         actionsRef.current.toggleList();
-      } else if (event.key === "Escape" && !hasModifier && !event.altKey && !event.shiftKey) {
+      } else if (
+        event.key === "Escape" &&
+        !hasModifier &&
+        !event.altKey &&
+        !event.shiftKey &&
+        // リストの検索窓では、Escは検索窓側でフォーカスを戻すために使います。
+        !(event.target instanceof HTMLElement && event.target.id === "note-search-input")
+      ) {
         event.preventDefault();
         actionsRef.current.escape();
       }

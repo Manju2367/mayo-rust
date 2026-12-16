@@ -245,6 +245,20 @@ html[data-theme="dark"] .memo-search-icon {
   table-layout: fixed;
 }
 
+.note-search-input {
+  flex: 0 1 17rem;
+  min-width: 12rem;
+}
+
+.note-snippet {
+  display: block;
+  overflow: hidden;
+  padding-inline: var(--spacing-3);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .note-filename-button {
   justify-content: flex-start;
   text-align: left;

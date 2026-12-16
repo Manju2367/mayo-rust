@@ -12,6 +12,23 @@ pub struct NoteSummary {
     updated_at: u64,
 }
 
+/// スニペットの1区間です。一致部分かどうかをフロント側で色分けします。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnippetSegment {
+    text: String,
+    is_match: bool,
+}
+
+/// 全文検索の1件です。タイトル一致のときはスニペットを持ちません。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteSearchResult {
+    filename: String,
+    updated_at: u64,
+    snippet: Option<Vec<SnippetSegment>>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteDocument {
@@ -340,6 +357,182 @@ pub fn list_notes(app: AppHandle) -> Result<Vec<NoteSummary>, String> {
     Ok(notes)
 }
 
+/// 検索語を半角・全角スペース区切りで分け、小文字化して返します。
+fn search_terms(query: &str) -> Vec<Vec<char>> {
+    query
+        .split_whitespace()
+        .map(|term| term.chars().flat_map(char::to_lowercase).collect())
+        .filter(|term: &Vec<char>| !term.is_empty())
+        .collect()
+}
+
+/// 文字列の中から、大文字小文字を区別せずに検索語を探します。
+/// 見つかった場合は文字単位の開始・終了位置を返します。
+fn find_term(chars: &[char], term: &[char], from: usize) -> Option<(usize, usize)> {
+    if term.is_empty() || chars.len() < term.len() {
+        return None;
+    }
+    (from..=chars.len() - term.len()).find_map(|start| {
+        let matches = chars[start..start + term.len()]
+            .iter()
+            .flat_map(|character| character.to_lowercase())
+            .eq(term.iter().copied());
+        matches.then_some((start, start + term.len()))
+    })
+}
+
+/// 一致した行から、最初の一致箇所の前後15文字を切り取ってスニペットにします。
+fn build_snippet(content: &str, terms: &[Vec<char>]) -> Option<Vec<SnippetSegment>> {
+    const CONTEXT_CHARS: usize = 15;
+    for line in content.lines() {
+        let chars: Vec<char> = line.chars().collect();
+        let first_match = terms
+            .iter()
+            .filter_map(|term| find_term(&chars, term, 0))
+            .min_by_key(|(start, _)| *start);
+        let Some((match_start, match_end)) = first_match else {
+            continue;
+        };
+
+        let snippet_start = match_start.saturating_sub(CONTEXT_CHARS);
+        let snippet_end = (match_end + CONTEXT_CHARS).min(chars.len());
+
+        // 切り取り範囲内の全ての一致箇所を集め、重なりをまとめます。
+        let mut ranges: Vec<(usize, usize)> = Vec::new();
+        for term in terms {
+            let mut from = snippet_start;
+            while let Some((start, end)) = find_term(&chars, term, from) {
+                if start >= snippet_end {
+                    break;
+                }
+                ranges.push((start, end.min(snippet_end)));
+                from = end;
+            }
+        }
+        ranges.sort_unstable();
+        let mut merged: Vec<(usize, usize)> = Vec::new();
+        for range in ranges {
+            match merged.last_mut() {
+                Some(last) if range.0 <= last.1 => last.1 = last.1.max(range.1),
+                _ => merged.push(range),
+            }
+        }
+
+        let mut segments = Vec::new();
+        if snippet_start > 0 {
+            segments.push(SnippetSegment {
+                text: "…".to_owned(),
+                is_match: false,
+            });
+        }
+        let mut cursor = snippet_start;
+        for (start, end) in merged {
+            if cursor < start {
+                segments.push(SnippetSegment {
+                    text: chars[cursor..start].iter().collect(),
+                    is_match: false,
+                });
+            }
+            segments.push(SnippetSegment {
+                text: chars[start..end].iter().collect(),
+                is_match: true,
+            });
+            cursor = end;
+        }
+        if cursor < snippet_end {
+            segments.push(SnippetSegment {
+                text: chars[cursor..snippet_end].iter().collect(),
+                is_match: false,
+            });
+        }
+        if snippet_end < chars.len() {
+            segments.push(SnippetSegment {
+                text: "…".to_owned(),
+                is_match: false,
+            });
+        }
+        return Some(segments);
+    }
+    None
+}
+
+/// ディレクトリ内のメモをタイトルと本文で検索します。
+/// 全ての検索語を含むメモだけを、更新日時の新しい順で返します。
+fn search_notes_in_directory(
+    directory: &Path,
+    query: &str,
+) -> Result<Vec<NoteSearchResult>, String> {
+    let terms = search_terms(query);
+    if terms.is_empty() {
+        return Ok(Vec::new());
+    }
+    let entries = fs::read_dir(directory)
+        .map_err(|error| format!("メモ一覧を読み込めませんでした: {error}"))?;
+    let mut results = Vec::new();
+
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("メモ一覧を読み込めませんでした: {error}"))?;
+        if !entry
+            .file_type()
+            .map_err(|error| format!("メモの情報を読み込めませんでした: {error}"))?
+            .is_file()
+        {
+            continue;
+        }
+        let filename = entry.file_name().to_string_lossy().into_owned();
+        if !filename.to_ascii_lowercase().ends_with(".txt") {
+            continue;
+        }
+        // 読めないメモは検索対象から外し、他のメモの検索は続けます。
+        let Ok(content) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+
+        let title_chars: Vec<char> = filename.chars().collect();
+        let content_chars: Vec<char> = content.chars().collect();
+        let matches_all = terms.iter().all(|term| {
+            find_term(&title_chars, term, 0).is_some()
+                || find_term(&content_chars, term, 0).is_some()
+        });
+        if !matches_all {
+            continue;
+        }
+
+        // タイトルに一致した場合は、通常のリスト表示のままにします。
+        let title_matches = terms
+            .iter()
+            .any(|term| find_term(&title_chars, term, 0).is_some());
+        let snippet = if title_matches {
+            None
+        } else {
+            build_snippet(&content, &terms)
+        };
+
+        let updated_at = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+            .map(|duration| duration.as_millis().min(u64::MAX as u128) as u64)
+            .unwrap_or_default();
+        results.push(NoteSearchResult {
+            filename,
+            updated_at,
+            snippet,
+        });
+    }
+
+    results.sort_by_key(|note| std::cmp::Reverse(note.updated_at));
+    Ok(results)
+}
+
+#[tauri::command]
+/// タイトルと本文を部分一致検索し、一致したメモを返します。
+pub fn search_notes(app: AppHandle, query: String) -> Result<Vec<NoteSearchResult>, String> {
+    let directory = notes_directory(&app)?;
+    search_notes_in_directory(&directory, &query)
+}
+
 #[tauri::command]
 /// 指定したファイル名のメモを読み込みます。
 pub fn open_note(app: AppHandle, filename: String) -> Result<NoteDocument, String> {
@@ -469,5 +662,84 @@ mod tests {
 
         assert_eq!(filename, "Foo.txt");
         fs::remove_dir_all(directory).unwrap();
+    }
+    #[test]
+    fn search_matches_title_and_body_with_and_terms() {
+        let directory = test_directory("search-and");
+        fs::write(directory.join("買い物.txt"), "牛乳を2本買う\n卵も買う").unwrap();
+        fs::write(directory.join("日記.txt"), "牛乳を飲んだ").unwrap();
+
+        // 半角・全角スペースどちらの区切りでもAND検索になります。
+        let results = search_notes_in_directory(&directory, "買い物　卵").unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].filename, "買い物.txt");
+        // タイトルに一致する語があるため、スニペットは付きません。
+        assert!(results[0].snippet.is_none());
+    }
+
+    #[test]
+    fn search_snippet_highlights_first_matching_line() {
+        let directory = test_directory("search-snippet");
+        fs::write(
+            directory.join("メモ.txt"),
+            "関係ない行\n今日は牛乳を2本買う予定\n牛乳は明日",
+        )
+        .unwrap();
+
+        let results = search_notes_in_directory(&directory, "牛乳").unwrap();
+        assert_eq!(results.len(), 1);
+        let snippet = results[0].snippet.as_ref().unwrap();
+        let text: String = snippet
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect();
+        assert_eq!(text, "今日は牛乳を2本買う予定");
+        let highlighted: Vec<&str> = snippet
+            .iter()
+            .filter(|segment| segment.is_match)
+            .map(|segment| segment.text.as_str())
+            .collect();
+        assert_eq!(highlighted, vec!["牛乳"]);
+    }
+
+    #[test]
+    fn search_snippet_cuts_long_lines_around_match() {
+        let directory = test_directory("search-cut");
+        let line = format!("{}牛乳{}", "あ".repeat(50), "い".repeat(50));
+        fs::write(directory.join("長いメモ.txt"), line).unwrap();
+
+        let results = search_notes_in_directory(&directory, "牛乳").unwrap();
+        let snippet = results[0].snippet.as_ref().unwrap();
+        let text: String = snippet
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect();
+        assert_eq!(
+            text,
+            format!("…{}牛乳{}…", "あ".repeat(15), "い".repeat(15))
+        );
+    }
+
+    #[test]
+    fn search_is_case_insensitive_and_empty_query_matches_nothing() {
+        let directory = test_directory("search-case");
+        fs::write(directory.join("memo.txt"), "Hello World").unwrap();
+
+        assert_eq!(
+            search_notes_in_directory(&directory, "hello")
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            search_notes_in_directory(&directory, "  ")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            search_notes_in_directory(&directory, "不在")
+                .unwrap()
+                .is_empty()
+        );
     }
 }
