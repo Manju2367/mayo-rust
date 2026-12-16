@@ -197,7 +197,8 @@ function NoteList({
     for (const [filename, button] of filenameButtonsRef.current) {
       button.closest("tr")?.toggleAttribute("data-selected", filename === selectedFilename);
     }
-    if (selectedFilename !== null) {
+    // 検索窓を編集中は、結果が更新されてもフォーカスを奪いません。
+    if (selectedFilename !== null && document.activeElement?.id !== "note-search-input") {
       filenameButtonsRef.current.get(selectedFilename)?.focus();
     }
   }, [selectedFilename, notes, searchResults]);
