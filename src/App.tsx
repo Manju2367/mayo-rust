@@ -270,16 +270,14 @@ function App() {
             <Text color="secondary">
               {currentPage === "memo" ? (
                 <>
-                  {" "}
-                  <kbd>Ctrl+S</kbd> 保存　|　<kbd>Ctrl+Shift+S</kbd> 新規メモ保存　|　
-                  <kbd>Ctrl+N</kbd> 新規　|　<kbd>Ctrl+F</kbd> 検索{" "}
+                  <kbd>Ctrl+S</kbd> 保存　/　<kbd>Ctrl+Shift+S</kbd> 新規メモ保存　/{"　"}
+                  <kbd>Ctrl+N</kbd> 新規　/　<kbd>Ctrl+F</kbd> 検索
                 </>
               ) : (
                 <>
-                  <kbd>↑</kbd>
-                  <kbd>↓</kbd> 選択　|　<kbd>Enter</kbd> 開く　|　<kbd>Ctrl+D</kbd> |{" "}
-                  <kbd>Delete</kbd> 削除　|　
-                  <kbd>Ctrl+Shift+D</kbd> 即時削除　|　<kbd>Ctrl+F</kbd> 検索
+                  <kbd>↑</kbd> <kbd>↓</kbd> 選択　/　<kbd>Enter</kbd> 開く　/　<kbd>Ctrl+D</kbd> |{" "}
+                  <kbd>Delete</kbd> 削除　/　<kbd>Ctrl+Shift+D</kbd> 即時削除　/　<kbd>Ctrl+F</kbd>{" "}
+                  検索
                 </>
               )}
             </Text>
@@ -291,7 +289,7 @@ function App() {
         <Text className="page-shortcuts" color="secondary">
           {currentPage === "memo" ? (
             <>
-              <kbd>Esc</kbd> 閉じる　|　<kbd>Ctrl+L</kbd> メモ一覧
+              <kbd>Esc</kbd> 閉じる　/　<kbd>Ctrl+L</kbd> メモ一覧
             </>
           ) : (
             <>
