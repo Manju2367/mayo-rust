@@ -7,7 +7,8 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import type { NoteDocument } from "../api";
 
-export type PendingAction = { type: "open"; note: NoteDocument } | { type: "new" };
+export type PendingAction =
+  { type: "open"; note: NoteDocument; searchQuery?: string } | { type: "new" };
 
 interface AppDialogsProps {
   pendingAction: PendingAction | null;

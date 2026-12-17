@@ -34,7 +34,7 @@ interface NoteTableRow extends NoteSummary, Record<string, unknown> {
 }
 
 interface NoteListProps {
-  onOpenNote: (note: NoteDocument) => void;
+  onOpenNote: (note: NoteDocument, searchQuery?: string) => void;
   onCreateNew: () => void;
   onNoteDeleted: (filename: string) => void;
   onDialogOpenChange: (isOpen: boolean) => void;
@@ -243,13 +243,13 @@ function NoteList({
       try {
         const document = await openNote(note.filename);
         setOpeningFilename(null);
-        onOpenNote(document);
+        onOpenNote(document, isSearching ? searchQuery : undefined);
       } catch (error) {
         setOpenError(getErrorMessage(error, "メモを開けませんでした。"));
         setOpeningFilename(null);
       }
     },
-    [onOpenNote, openingFilename],
+    [onOpenNote, openingFilename, isSearching, searchQuery],
   );
 
   const requestDelete = useCallback(

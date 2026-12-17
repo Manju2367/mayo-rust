@@ -32,8 +32,9 @@ function deferred<T>() {
 function setup() {
   const memoInput = { current: document.createElement("textarea") };
   const onShowMemo = vi.fn();
-  const { result } = renderHook(() => useMemoDocument({ memoInput, onShowMemo }));
-  return { result, memoInput, onShowMemo };
+  const onOpenNote = vi.fn();
+  const { result } = renderHook(() => useMemoDocument({ memoInput, onShowMemo, onOpenNote }));
+  return { result, memoInput, onShowMemo, onOpenNote };
 }
 
 beforeEach(() => {
@@ -240,5 +241,20 @@ describe("useMemoDocumentの切り替え", () => {
     act(() => result.current.handleNoteDeleted("別の.txt"));
     expect(result.current.memo).toBe("内容");
     expect(result.current.filename).toBe("開いている.txt");
+  });
+});
+
+describe("useMemoDocumentの検索語引き継ぎ", () => {
+  it("未保存確認をキャンセルしたら引き継がず、確認後にだけ渡す", () => {
+    const { result, onOpenNote } = setup();
+    act(() => result.current.setMemo("未保存の内容"));
+    act(() => result.current.requestOpenNote({ filename: "次.txt", content: "牛乳" }, "牛乳"));
+    expect(result.current.pendingAction?.type).toBe("open");
+    act(() => result.current.cancelPendingAction());
+    expect(onOpenNote).not.toHaveBeenCalled();
+
+    act(() => result.current.requestOpenNote({ filename: "次.txt", content: "牛乳" }, "牛乳"));
+    act(() => result.current.confirmPendingAction());
+    expect(onOpenNote).toHaveBeenCalledWith({ filename: "次.txt", content: "牛乳" }, "牛乳");
   });
 });

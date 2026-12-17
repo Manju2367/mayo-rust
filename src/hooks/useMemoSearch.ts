@@ -30,6 +30,8 @@ export function useMemoSearch(
   const closeSearchButton = useRef<HTMLButtonElement>(null);
   const toggleReplaceButton = useRef<HTMLButtonElement>(null);
   const isSearchOpenRef = useRef(isSearchOpen);
+  // 一覧検索からの引き継ぎでは、検索語を全選択せずに開きます。
+  const selectOnOpenRef = useRef(true);
   const isReplaceOpenRef = useRef(isReplaceOpen);
 
   const matches = useMemo(() => findMatches(memo, searchQuery), [memo, searchQuery]);
@@ -99,7 +101,8 @@ export function useMemoSearch(
     if (!isSearchOpen) return;
     requestAnimationFrame(() => {
       searchInput.current?.focus();
-      searchInput.current?.select();
+      if (selectOnOpenRef.current) searchInput.current?.select();
+      selectOnOpenRef.current = true;
     });
   }, [isSearchOpen]);
 
@@ -109,6 +112,27 @@ export function useMemoSearch(
     requestAnimationFrame(() => {
       searchInput.current?.focus();
       searchInput.current?.select();
+    });
+  }
+
+  /**
+   * 一覧検索の語を引き継いで検索バーを開きます。
+   * 本文に一致する最初の語だけを使い、なければ開きません。
+   * フォーカスは検索欄に当てますが、全選択はしません。
+   */
+  function openSearchWithQuery(query: string, content: string) {
+    const terms = query.split(/\s+/u).filter((term) => term !== "");
+    const term = terms.find((candidate) => findMatches(content, candidate).length > 0);
+    if (!term) return;
+    selectOnOpenRef.current = false;
+    setSearchQuery(term);
+    setActiveMatchIndex(0);
+    setIsSearchOpen(true);
+    requestAnimationFrame(() => {
+      const input = searchInput.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
     });
   }
 
@@ -244,6 +268,7 @@ export function useMemoSearch(
     matches,
     selectedMatchIndex,
     openSearch,
+    openSearchWithQuery,
     closeSearch,
     hideSearch,
     changeSearchQuery,

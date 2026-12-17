@@ -54,7 +54,13 @@ function App() {
     handleNoteDeleted,
     confirmPendingAction,
     cancelPendingAction,
-  } = useMemoDocument({ memoInput, onShowMemo: () => setCurrentPage("memo") });
+  } = useMemoDocument({
+    memoInput,
+    onShowMemo: () => setCurrentPage("memo"),
+    onOpenNote: (note, searchQuery) => {
+      if (searchQuery) searchRef.current?.openSearchWithQuery(searchQuery, note.content);
+    },
+  });
   const {
     availableUpdate,
     isDebugUpdate,
@@ -74,6 +80,9 @@ function App() {
     memoEditor: memoEditorRef,
     highlightLayer: highlightLayerRef,
   });
+  // useMemoDocumentのコールバックから最新の検索操作を呼ぶためのrefです。
+  const searchRef = useRef<typeof search | null>(null);
+  searchRef.current = search;
 
   useEffect(() => {
     if (currentPage === "list") search.hideSearch();
