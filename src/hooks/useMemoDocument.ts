@@ -25,6 +25,8 @@ interface MemoDocumentOptions {
   memoInput: RefObject<HTMLTextAreaElement | null>;
   /** 新規メモや開いたメモを表示するときに、メモ画面へ切り替えます。 */
   onShowMemo: () => void;
+  /** 一覧からメモを実際に開いたときに、一覧の検索語と一緒に呼ばれます。 */
+  onOpenNote?: (note: NoteDocument, searchQuery?: string) => void;
 }
 
 /**
@@ -32,7 +34,7 @@ interface MemoDocumentOptions {
  * 保存・新規・開く・削除時の切り替えをまとめたフックです。
  * 未保存のまま切り替えようとしたときの確認待ち状態もここで持ちます。
  */
-export function useMemoDocument({ memoInput, onShowMemo }: MemoDocumentOptions) {
+export function useMemoDocument({ memoInput, onShowMemo, onOpenNote }: MemoDocumentOptions) {
   const [placeholder, setPlaceholder] = useState<string>(memoPlaceholders[0]);
   const [memo, setMemo] = useState("");
   const [savedMemo, setSavedMemo] = useState("");
@@ -117,22 +119,23 @@ export function useMemoDocument({ memoInput, onShowMemo }: MemoDocumentOptions) 
   }
 
   /** メモ一覧から受け取った文書を、未保存確認の後で表示します。 */
-  function requestOpenNote(note: NoteDocument) {
+  function requestOpenNote(note: NoteDocument, searchQuery?: string) {
     if (isSavingRef.current) return;
     if (isDirty) {
-      setPendingAction({ type: "open", note });
+      setPendingAction({ type: "open", note, searchQuery });
       return;
     }
-    applyOpenNote(note);
+    applyOpenNote(note, searchQuery);
   }
 
-  function applyOpenNote(note: NoteDocument) {
+  function applyOpenNote(note: NoteDocument, searchQuery?: string) {
     documentGenerationRef.current += 1;
     setMemo(note.content);
     setSavedMemo(note.content);
     setFilename(note.filename);
     setPendingAction(null);
     onShowMemo();
+    onOpenNote?.(note, searchQuery);
   }
 
   /** 開いているメモが一覧から削除されたら、空の新規メモに戻します。 */
@@ -147,7 +150,8 @@ export function useMemoDocument({ memoInput, onShowMemo }: MemoDocumentOptions) 
   /** 未保存確認ダイアログで「破棄して進む」が選ばれたときの処理です。 */
   function confirmPendingAction() {
     if (isSavingRef.current) return;
-    if (pendingAction?.type === "open") applyOpenNote(pendingAction.note);
+    if (pendingAction?.type === "open")
+      applyOpenNote(pendingAction.note, pendingAction.searchQuery);
     else if (pendingAction?.type === "new") applyNewMemo();
   }
 
