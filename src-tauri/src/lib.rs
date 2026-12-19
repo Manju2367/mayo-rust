@@ -59,7 +59,7 @@ pub fn run() {
             let autostart = CheckMenuItem::with_id(
                 app,
                 "autostart",
-                "Windows起動時に自動起動",
+                "スタートアップ",
                 true,
                 autostart_enabled,
                 None::<&str>,
