@@ -1,9 +1,10 @@
 mod notes;
 mod settings;
 
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager, Position, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Position, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -11,6 +12,11 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_prevent_default::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("Mayo")
+                .build(),
+        )
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -49,15 +55,30 @@ pub fn run() {
                 });
             }
 
+            let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
+            let autostart = CheckMenuItem::with_id(
+                app,
+                "autostart",
+                "Windows起動時に自動起動",
+                true,
+                autostart_enabled,
+                None::<&str>,
+            )?;
+            let separator = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&quit])?;
+            let menu = Menu::with_items(app, &[&autostart, &separator, &quit])?;
+            let autostart_item = autostart.clone();
             let mut tray = TrayIconBuilder::new().tooltip("Mayo");
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
             tray.menu(&menu)
-                .on_menu_event(|app, event| {
-                    if event.id() == "quit"
+                .on_menu_event(move |app, event| {
+                    if event.id() == "autostart" {
+                        // 切り替えに失敗した場合は実際の登録状態へチェックを戻す。
+                        let enabled = toggle_autostart(app);
+                        let _ = autostart_item.set_checked(enabled);
+                    } else if event.id() == "quit"
                         && let Some(window) = app.get_webview_window("main")
                     {
                         let _ = window.show();
@@ -95,6 +116,23 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Windows起動時の自動起動を切り替え、切り替え後の登録状態を返します。
+///
+/// 現在の状態を取得できない場合は切り替えを行わず、未登録として返します。
+fn toggle_autostart(app: &AppHandle) -> bool {
+    let autostart = app.autolaunch();
+    match autostart.is_enabled() {
+        Ok(true) => {
+            let _ = autostart.disable();
+        }
+        Ok(false) => {
+            let _ = autostart.enable();
+        }
+        Err(_) => return false,
+    }
+    autostart.is_enabled().unwrap_or(false)
 }
 
 /// 起動引数に `--debug-update` が含まれているかを返します。
