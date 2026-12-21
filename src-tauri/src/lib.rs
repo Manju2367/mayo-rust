@@ -68,7 +68,8 @@ pub fn run() {
             let quit = MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&autostart, &separator, &quit])?;
             let autostart_item = autostart.clone();
-            let mut tray = TrayIconBuilder::new().tooltip("Mayo");
+            let mut tray =
+                TrayIconBuilder::new().tooltip(format!("Mayo v{}", env!("CARGO_PKG_VERSION")));
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
