@@ -6,6 +6,22 @@
   font-display: swap;
 }
 
+/* UIの文字やアイコンは選択できないようにし、入力欄だけ選択可能に戻します。 */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+img {
+  -webkit-user-drag: none;
+}
+
 .app-shell {
   margin-inline: auto;
   background-color: color-mix(in srgb, var(--color-background-body) 48%, transparent);
