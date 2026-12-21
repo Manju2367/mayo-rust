@@ -150,6 +150,8 @@ html[data-theme="dark"] .memo-search-icon {
 
 .memo-editor-layer .memo-editor-control textarea {
   font-size: calc(var(--text-body-size) * var(--memo-font-scale, 1));
+  /* 倍率で高さが変わると全体が動くため、100%時の18行分の高さに固定します。 */
+  height: calc(18 * var(--text-body-size) * var(--text-body-leading) + var(--spacing-4));
 }
 
 .memo-editor-layer {
