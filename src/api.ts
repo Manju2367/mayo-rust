@@ -65,6 +65,16 @@ export function saveThemeMode(mode: ThemeMode): Promise<void> {
   return invoke("save_theme_mode", { mode });
 }
 
+/** 保存されているメモ本文の文字倍率（%）を返します。 */
+export function loadMemoFontScale(): Promise<number> {
+  return invoke<number>("load_memo_font_scale");
+}
+
+/** メモ本文の文字倍率（%）を保存します。 */
+export function saveMemoFontScale(scale: number): Promise<void> {
+  return invoke("save_memo_font_scale", { scale });
+}
+
 /** 起動引数に `--debug-update` が含まれているかを返します。 */
 export function isDebugUpdateRequested(): Promise<boolean> {
   return invoke<boolean>("debug_update_requested");

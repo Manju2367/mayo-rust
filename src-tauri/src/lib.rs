@@ -111,6 +111,8 @@ pub fn run() {
             notes::delete_note,
             settings::load_theme_mode,
             settings::save_theme_mode,
+            settings::load_memo_font_scale,
+            settings::save_memo_font_scale,
             debug_update_requested,
             exit_app
         ])

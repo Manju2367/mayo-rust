@@ -148,6 +148,10 @@ html[data-theme="dark"] .memo-search-icon {
   filter: invert(1);
 }
 
+.memo-editor-layer .memo-editor-control textarea {
+  font-size: calc(var(--text-body-size) * var(--memo-font-scale, 1));
+}
+
 .memo-editor-layer {
   position: relative;
   min-width: 0;

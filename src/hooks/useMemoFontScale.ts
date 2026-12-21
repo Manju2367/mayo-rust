@@ -1,0 +1,42 @@
+import { useEffect, useRef, useState } from "react";
+import { loadMemoFontScale, saveMemoFontScale } from "../api";
+
+export const MEMO_FONT_SCALE_MIN = 50;
+export const MEMO_FONT_SCALE_MAX = 200;
+export const MEMO_FONT_SCALE_STEP = 10;
+export const MEMO_FONT_SCALE_DEFAULT = 100;
+
+/** 倍率を範囲内に収め、10%刻みに丸めます。 */
+export function clampMemoFontScale(scale: number): number {
+  const stepped = Math.round(scale / MEMO_FONT_SCALE_STEP) * MEMO_FONT_SCALE_STEP;
+  return Math.min(MEMO_FONT_SCALE_MAX, Math.max(MEMO_FONT_SCALE_MIN, stepped));
+}
+
+/** メモ本文の文字倍率の読み込み・変更・保存をまとめたフックです。 */
+export function useMemoFontScale() {
+  const [fontScale, setFontScale] = useState(MEMO_FONT_SCALE_DEFAULT);
+  const fontScaleRef = useRef(fontScale);
+  fontScaleRef.current = fontScale;
+
+  useEffect(() => {
+    void loadMemoFontScale()
+      .then((scale) => setFontScale(clampMemoFontScale(scale)))
+      .catch((error: unknown) => console.error("文字倍率を読み込めませんでした。", error));
+  }, []);
+
+  function changeFontScale(next: number) {
+    const clamped = clampMemoFontScale(next);
+    if (clamped === fontScaleRef.current) return;
+    setFontScale(clamped);
+    void saveMemoFontScale(clamped).catch((error: unknown) =>
+      console.error("文字倍率を保存できませんでした。", error),
+    );
+  }
+
+  return {
+    fontScale,
+    zoomIn: () => changeFontScale(fontScaleRef.current + MEMO_FONT_SCALE_STEP),
+    zoomOut: () => changeFontScale(fontScaleRef.current - MEMO_FONT_SCALE_STEP),
+    resetZoom: () => changeFontScale(MEMO_FONT_SCALE_DEFAULT),
+  };
+}
