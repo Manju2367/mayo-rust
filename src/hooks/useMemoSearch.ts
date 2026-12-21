@@ -5,6 +5,8 @@ interface MemoSearchRefs {
   memoInput: RefObject<HTMLTextAreaElement | null>;
   memoEditor: RefObject<HTMLElement | null>;
   highlightLayer: RefObject<HTMLElement | null>;
+  /** 倍率が変わったらハイライト層の文字組みを合わせ直すために使います。 */
+  fontScale: number;
 }
 
 /**
@@ -14,7 +16,7 @@ interface MemoSearchRefs {
  */
 export function useMemoSearch(
   memo: string,
-  { memoInput, memoEditor, highlightLayer }: MemoSearchRefs,
+  { memoInput, memoEditor, highlightLayer, fontScale }: MemoSearchRefs,
 ) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isReplaceOpen, setIsReplaceOpen] = useState(false);
@@ -95,7 +97,16 @@ export function useMemoSearch(
       observer.disconnect();
       window.removeEventListener("resize", syncLayer);
     };
-  }, [isSearchOpen, matches, memo, selectedMatchIndex, memoInput, memoEditor, highlightLayer]);
+  }, [
+    isSearchOpen,
+    matches,
+    memo,
+    selectedMatchIndex,
+    memoInput,
+    memoEditor,
+    highlightLayer,
+    fontScale,
+  ]);
 
   useEffect(() => {
     if (!isSearchOpen) return;

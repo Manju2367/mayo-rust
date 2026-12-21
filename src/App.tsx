@@ -6,6 +6,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { HStack } from "@astryxdesign/core/HStack";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { Slider } from "@astryxdesign/core/Slider";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Theme } from "@astryxdesign/core/theme";
@@ -16,7 +17,12 @@ import darkIcon from "./assets/dark.svg";
 import NoteListLoading from "./components/NoteListLoading";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useThemeMode } from "./hooks/useThemeMode";
-import { useMemoFontScale } from "./hooks/useMemoFontScale";
+import {
+  MEMO_FONT_SCALE_MAX,
+  MEMO_FONT_SCALE_MIN,
+  MEMO_FONT_SCALE_STEP,
+  useMemoFontScale,
+} from "./hooks/useMemoFontScale";
 import { renderSearchHighlights } from "./search";
 import { useMemoSearch } from "./hooks/useMemoSearch";
 import { useMemoDocument } from "./hooks/useMemoDocument";
@@ -38,7 +44,9 @@ function countCharacters(text: string): number {
 const NoteList = lazy(() => import("./components/NoteList"));
 function App() {
   const [themeMode, changeThemeMode] = useThemeMode();
-  const { fontScale, zoomIn, zoomOut, resetZoom } = useMemoFontScale();
+  const { fontScale, zoomIn, zoomOut, resetZoom, previewFontScale, commitFontScale } =
+    useMemoFontScale();
+  const [noteCountText, setNoteCountText] = useState("");
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
   const memoInput = useRef<HTMLTextAreaElement>(null);
   const {
@@ -81,6 +89,7 @@ function App() {
     memoInput,
     memoEditor: memoEditorRef,
     highlightLayer: highlightLayerRef,
+    fontScale,
   });
   // useMemoDocumentのコールバックから最新の検索操作を呼ぶためのrefです。
   const searchRef = useRef<typeof search | null>(null);
@@ -278,40 +287,39 @@ function App() {
                 onNoteDeleted={handleNoteDeleted}
                 onDialogOpenChange={onListDialogOpenChange}
                 isSaving={isSaving}
+                onCountTextChange={setNoteCountText}
               />
             </Suspense>
           )}
           <HStack className="app-footer" justify="between" vAlign="center" wrap="wrap">
             <Text color="secondary">
-              {currentPage === "memo" ? (
-                <>
-                  <kbd>Ctrl+S</kbd> 保存　/　<kbd>Ctrl+Shift+S</kbd> 新規メモ保存　/{"　"}
-                  <kbd>Ctrl+N</kbd> 新規　/　<kbd>Ctrl+F</kbd> 検索
-                </>
-              ) : (
-                <>
-                  <kbd>↑</kbd> <kbd>↓</kbd> 選択　/　<kbd>Enter</kbd> 開く　/　<kbd>Ctrl+D</kbd> |{" "}
-                  <kbd>Delete</kbd> 削除　/　<kbd>Ctrl+Shift+D</kbd> 即時削除　/　<kbd>Ctrl+F</kbd>{" "}
-                  検索
-                </>
-              )}
+              {currentPage === "memo"
+                ? `${countCharacters(memo).toLocaleString("ja-JP")} 文字`
+                : noteCountText}
             </Text>
             {currentPage === "memo" && (
-              <Text color="secondary">{countCharacters(memo).toLocaleString("ja-JP")} 文字</Text>
+              <HStack gap={1} vAlign="center">
+                <Slider
+                  label="文字倍率"
+                  isLabelHidden
+                  value={fontScale}
+                  min={MEMO_FONT_SCALE_MIN}
+                  max={MEMO_FONT_SCALE_MAX}
+                  step={MEMO_FONT_SCALE_STEP}
+                  valueDisplay="none"
+                  width="6rem"
+                  onChange={(value: number | [number, number]) => previewFontScale(value as number)}
+                  onChangeEnd={(value: number | [number, number]) =>
+                    commitFontScale(value as number)
+                  }
+                />
+                <Text color="secondary" className="memo-font-scale-value">
+                  {fontScale}%
+                </Text>
+              </HStack>
             )}
           </HStack>
         </Card>
-        <Text className="page-shortcuts" color="secondary">
-          {currentPage === "memo" ? (
-            <>
-              <kbd>Esc</kbd> 閉じる　/　<kbd>Ctrl+L</kbd> メモ一覧
-            </>
-          ) : (
-            <>
-              <kbd>Esc</kbd> | <kbd>Ctrl+L</kbd> 戻る
-            </>
-          )}
-        </Text>
 
         {(pendingAction !== null || isQuitDialogOpen) && (
           <Suspense fallback={null}>

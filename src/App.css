@@ -150,6 +150,8 @@ html[data-theme="dark"] .memo-search-icon {
 
 .memo-editor-layer .memo-editor-control textarea {
   font-size: calc(var(--text-body-size) * var(--memo-font-scale, 1));
+  /* 倍率で高さが変わると全体が動くため、100%時の18行分の高さに固定します。 */
+  height: calc(18 * var(--text-body-size) * var(--text-body-leading) + var(--spacing-4));
 }
 
 .memo-editor-layer {
@@ -203,10 +205,6 @@ html[data-theme="dark"] .memo-search-icon {
   padding-block-start: var(--spacing-2);
 }
 
-.page-shortcuts {
-  text-align: center;
-}
-
 .note-list-panel,
 .app-shell textarea {
   scrollbar-width: thin;
@@ -237,24 +235,6 @@ html[data-theme="dark"] .memo-search-icon {
 .app-shell:focus,
 .note-list-panel:focus {
   outline: none;
-}
-
-.app-footer kbd,
-.page-shortcuts kbd {
-  border: 1px solid var(--color-border-emphasized);
-  border-radius: var(--radius-inner);
-  padding-inline: var(--spacing-1);
-  background-color: var(--color-background-card);
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: 0.9em;
-  white-space: nowrap;
-}
-
-.page-shortcuts {
-  padding: var(--spacing-2) var(--spacing-3);
-  border-radius: var(--radius-container);
-  background-color: color-mix(in srgb, var(--color-background-card) 82%, transparent);
 }
 
 .note-list-table {
@@ -303,4 +283,12 @@ html[data-theme="dark"] .memo-search-icon {
   height: 1.125em;
   background-color: var(--color-text-error);
   mask: url("./assets/trash.svg") center / contain no-repeat;
+}
+
+/* 倍率の桁数が変わってもスライダーが動かないよう、幅を固定します。 */
+.memo-font-scale-value {
+  width: 5ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-sm);
 }

@@ -15,6 +15,7 @@ function setup(memo: string) {
     memoInput: { current: document.createElement("textarea") },
     memoEditor: { current: document.createElement("div") },
     highlightLayer: { current: document.createElement("div") },
+    fontScale: 100,
   };
   return renderHook(() => useMemoSearch(memo, refs));
 }
