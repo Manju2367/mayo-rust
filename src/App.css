@@ -288,4 +288,5 @@ html[data-theme="dark"] .memo-search-icon {
   width: 4ch;
   text-align: right;
   font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-sm);
 }

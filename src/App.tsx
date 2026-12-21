@@ -297,7 +297,7 @@ function App() {
                 : noteCountText}
             </Text>
             {currentPage === "memo" && (
-              <HStack gap={2} vAlign="center">
+              <HStack gap={1} vAlign="center">
                 <Slider
                   label="文字倍率"
                   isLabelHidden
@@ -306,7 +306,7 @@ function App() {
                   max={MEMO_FONT_SCALE_MAX}
                   step={MEMO_FONT_SCALE_STEP}
                   valueDisplay="none"
-                  width="10rem"
+                  width="6rem"
                   onChange={(value: number | [number, number]) => previewFontScale(value as number)}
                   onChangeEnd={(value: number | [number, number]) =>
                     commitFontScale(value as number)
