@@ -285,7 +285,7 @@ html[data-theme="dark"] .memo-search-icon {
 
 /* 倍率の桁数が変わってもスライダーが動かないよう、幅を固定します。 */
 .memo-font-scale-value {
-  width: 4ch;
+  width: 5ch;
   text-align: right;
   font-variant-numeric: tabular-nums;
   font-size: var(--font-size-sm);
