@@ -166,6 +166,18 @@ function App() {
         hAlign="center"
         justify="center"
         gap={3}
+        onMouseDown={(event) => {
+          // カードの外側の空白を左クリックしたら、Escと同じくウィンドウを隠します。
+          // ダイアログ表示中は誤って隠れないよう何もしません。
+          if (
+            event.button !== 0 ||
+            event.target !== event.currentTarget ||
+            document.querySelector("dialog[open]") !== null
+          ) {
+            return;
+          }
+          if (isTauri()) void getCurrentWindow().hide();
+        }}
       >
         <Card width="100%" maxWidth="48rem">
           {currentPage === "memo" ? (

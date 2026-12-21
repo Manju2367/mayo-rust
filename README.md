@@ -34,4 +34,6 @@ Windows 11向けのクイックメモアプリ。<br>
 
 [最新リリース](https://github.com/Manju2367/mayo-rust/releases/latest)からWindows用インストーラー（`.exe`）をダウンロードして実行してください。
 
+画面の空白部分をクリックすると、Mayoを隠せます。
+
 Windows起動時に自動で起動させたい場合は、タスクトレイのMayoアイコンを右クリックし、「Windows起動時に自動起動」にチェックを入れてください。
