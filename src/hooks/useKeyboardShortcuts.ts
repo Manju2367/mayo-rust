@@ -7,6 +7,9 @@ interface ShortcutActions {
   toggleList: () => void;
   find: () => void;
   escape: () => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetZoom: () => void;
 }
 
 interface KeyboardShortcutsOptions {
@@ -66,6 +69,32 @@ export function useKeyboardShortcuts({
       } else if (hasModifier && !event.altKey && !event.shiftKey && key === "l") {
         event.preventDefault();
         actionsRef.current.toggleList();
+      } else if (
+        currentPageRef.current === "memo" &&
+        hasModifier &&
+        !event.altKey &&
+        (key === "+" || key === "=")
+      ) {
+        event.preventDefault();
+        actionsRef.current.zoomIn();
+      } else if (
+        currentPageRef.current === "memo" &&
+        hasModifier &&
+        !event.altKey &&
+        !event.shiftKey &&
+        key === "-"
+      ) {
+        event.preventDefault();
+        actionsRef.current.zoomOut();
+      } else if (
+        currentPageRef.current === "memo" &&
+        hasModifier &&
+        !event.altKey &&
+        !event.shiftKey &&
+        key === "0"
+      ) {
+        event.preventDefault();
+        actionsRef.current.resetZoom();
       } else if (
         event.key === "Escape" &&
         !hasModifier &&

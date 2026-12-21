@@ -16,6 +16,7 @@ import darkIcon from "./assets/dark.svg";
 import NoteListLoading from "./components/NoteListLoading";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useThemeMode } from "./hooks/useThemeMode";
+import { useMemoFontScale } from "./hooks/useMemoFontScale";
 import { renderSearchHighlights } from "./search";
 import { useMemoSearch } from "./hooks/useMemoSearch";
 import { useMemoDocument } from "./hooks/useMemoDocument";
@@ -37,6 +38,7 @@ function countCharacters(text: string): number {
 const NoteList = lazy(() => import("./components/NoteList"));
 function App() {
   const [themeMode, changeThemeMode] = useThemeMode();
+  const { fontScale, zoomIn, zoomOut, resetZoom } = useMemoFontScale();
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
   const memoInput = useRef<HTMLTextAreaElement>(null);
   const {
@@ -127,6 +129,9 @@ function App() {
           document.getElementById("note-search-input")?.focus();
         }
       },
+      zoomIn,
+      zoomOut,
+      resetZoom,
       escape: () => {
         if (search.isSearchOpen) {
           search.closeSearch();
@@ -220,6 +225,7 @@ function App() {
               <VStack
                 ref={memoEditorRef}
                 className={`memo-editor-layer${search.isSearchOpen && search.matches.length > 0 ? " is-search-highlighting" : ""}`}
+                style={{ "--memo-font-scale": fontScale / 100 } as React.CSSProperties}
                 width="100%"
               >
                 <TextArea
