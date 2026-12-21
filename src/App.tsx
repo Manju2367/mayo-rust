@@ -89,6 +89,7 @@ function App() {
     memoInput,
     memoEditor: memoEditorRef,
     highlightLayer: highlightLayerRef,
+    fontScale,
   });
   // useMemoDocumentのコールバックから最新の検索操作を呼ぶためのrefです。
   const searchRef = useRef<typeof search | null>(null);
