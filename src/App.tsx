@@ -342,6 +342,9 @@ function App() {
             )}
           </HStack>
         </Card>
+        <Text className="blank-click-hint" color="secondary">
+          空白部分をクリックして閉じる
+        </Text>
 
         {(pendingAction !== null || isQuitDialogOpen) && (
           <Suspense fallback={null}>
