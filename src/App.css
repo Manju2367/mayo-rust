@@ -310,7 +310,10 @@ html[data-theme="dark"] .memo-search-icon {
 
 /* 空白クリックの案内。クリックは下の空白へ透過させます。 */
 .blank-click-hint {
-  opacity: 0.55;
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+  border-radius: var(--radius-container);
+  background-color: color-mix(in srgb, var(--color-background-card) 82%, transparent);
   font-size: var(--font-size-sm);
   pointer-events: none;
 }
