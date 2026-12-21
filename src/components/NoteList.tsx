@@ -40,6 +40,8 @@ interface NoteListProps {
   onDialogOpenChange: (isOpen: boolean) => void;
   /** 保存中に削除すると保存完了でファイルが復活するため、その間は削除を止めます。 */
   isSaving: boolean;
+  /** 件数表示はフッターに出すため、表示文字列を親へ渡します。 */
+  onCountTextChange: (text: string) => void;
 }
 
 type SortKey = "filename" | "updatedAt";
@@ -99,6 +101,7 @@ function NoteList({
   onNoteDeleted,
   onDialogOpenChange,
   isSaving,
+  onCountTextChange,
 }: NoteListProps) {
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -140,6 +143,13 @@ function NoteList({
   }, [loadNotes]);
 
   const isSearching = searchQuery.trim() !== "";
+  const countText =
+    isSearching && searchResults !== null
+      ? `${searchResults.length.toLocaleString("ja-JP")} 件 / 全${notes.length.toLocaleString("ja-JP")} 件`
+      : `${notes.length.toLocaleString("ja-JP")} 件`;
+  useEffect(() => {
+    onCountTextChange(countText);
+  }, [countText, onCountTextChange]);
   useEffect(() => {
     const generation = ++searchGenerationRef.current;
     if (!isSearching) {
@@ -490,14 +500,7 @@ function NoteList({
       onKeyDown={handleListKeydown}
     >
       <HStack gap={3} vAlign="end" justify="between" wrap="wrap">
-        <VStack gap={0.5}>
-          <Heading level={2}>保存したメモ</Heading>
-          <Text color="secondary">
-            {isSearching && searchResults !== null
-              ? `${searchResults.length.toLocaleString("ja-JP")} 件 / 全${notes.length.toLocaleString("ja-JP")} 件`
-              : `${notes.length.toLocaleString("ja-JP")} 件`}
-          </Text>
-        </VStack>
+        <Heading level={2}>保存したメモ</Heading>
         <TextInput
           id="note-search-input"
           containerClassName="note-search-input"
