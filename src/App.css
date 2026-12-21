@@ -292,3 +292,18 @@ html[data-theme="dark"] .memo-search-icon {
   font-variant-numeric: tabular-nums;
   font-size: var(--font-size-sm);
 }
+
+/* リセットは主張しないよう、普段は薄く表示します。 */
+.memo-font-reset {
+  opacity: 0.55;
+}
+
+.memo-font-reset:hover,
+.memo-font-reset:focus-visible {
+  opacity: 1;
+}
+
+.memo-font-reset .memo-search-icon {
+  width: 1em;
+  height: 1em;
+}

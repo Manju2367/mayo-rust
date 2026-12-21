@@ -14,6 +14,7 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { mayoTheme } from "./themes/mayo.js";
 import lightIcon from "./assets/light.svg";
 import darkIcon from "./assets/dark.svg";
+import resetIcon from "./assets/reset.svg";
 import NoteListLoading from "./components/NoteListLoading";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useThemeMode } from "./hooks/useThemeMode";
@@ -299,6 +300,15 @@ function App() {
             </Text>
             {currentPage === "memo" && (
               <HStack gap={1} vAlign="center">
+                <Button
+                  className="memo-font-reset"
+                  label="文字倍率を100%に戻す"
+                  isIconOnly
+                  icon={<img className="memo-search-icon" src={resetIcon} alt="" />}
+                  variant="ghost"
+                  size="sm"
+                  onClick={resetZoom}
+                />
                 <Slider
                   label="文字倍率"
                   isLabelHidden
