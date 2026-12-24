@@ -8,7 +8,6 @@ import { HStack } from "@astryxdesign/core/HStack";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Slider } from "@astryxdesign/core/Slider";
 import { Text } from "@astryxdesign/core/Text";
-import { TextArea } from "@astryxdesign/core/TextArea";
 import { Theme } from "@astryxdesign/core/theme";
 import { VStack } from "@astryxdesign/core/VStack";
 import { mayoTheme } from "./themes/mayo.js";
@@ -24,12 +23,12 @@ import {
   MEMO_FONT_SCALE_STEP,
   useMemoFontScale,
 } from "./hooks/useMemoFontScale";
-import { renderSearchHighlights } from "./search";
 import { useMemoSearch } from "./hooks/useMemoSearch";
 import { useMemoDocument } from "./hooks/useMemoDocument";
 import { useWindowLifecycle } from "./hooks/useWindowLifecycle";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import SearchToolbar from "./components/SearchToolbar";
+import MemoEditor, { type MemoEditorHandle } from "./components/MemoEditor";
 import "./App.css";
 
 const AppDialogs = lazy(() => import("./components/AppDialogs"));
@@ -49,7 +48,7 @@ function App() {
     useMemoFontScale();
   const [noteCountText, setNoteCountText] = useState("");
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
-  const memoInput = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<MemoEditorHandle>(null);
   const {
     memo,
     setMemo,
@@ -66,7 +65,7 @@ function App() {
     confirmPendingAction,
     cancelPendingAction,
   } = useMemoDocument({
-    memoInput,
+    editor: editorRef,
     onShowMemo: () => setCurrentPage("memo"),
     onOpenNote: (note, searchQuery) => {
       if (searchQuery) searchRef.current?.openSearchWithQuery(searchQuery, note.content);
@@ -84,17 +83,15 @@ function App() {
     cancelPendingInstall,
     dismissUpdateError,
   } = useAppUpdate();
-  const memoEditorRef = useRef<HTMLElement>(null);
-  const highlightLayerRef = useRef<HTMLElement>(null);
-  const search = useMemoSearch(memo, {
-    memoInput,
-    memoEditor: memoEditorRef,
-    highlightLayer: highlightLayerRef,
-    fontScale,
-  });
+  const search = useMemoSearch(memo, { editor: editorRef });
   // useMemoDocumentのコールバックから最新の検索操作を呼ぶためのrefです。
   const searchRef = useRef<typeof search | null>(null);
   searchRef.current = search;
+
+  // 文字倍率が変わったら、エディタに表示寸法を測り直させます。
+  useEffect(() => {
+    editorRef.current?.refresh();
+  }, [fontScale]);
 
   useEffect(() => {
     if (currentPage === "list") search.hideSearch();
@@ -112,7 +109,7 @@ function App() {
     cancelQuit,
     installUpdate,
   } = useWindowLifecycle({
-    memoInput,
+    editor: editorRef,
     currentPage,
     isDirty,
     hasPendingAction: pendingAction !== null,
@@ -147,7 +144,7 @@ function App() {
           search.closeSearch();
         } else if (currentPage === "list") {
           setCurrentPage("memo");
-          memoInput.current?.focus();
+          editorRef.current?.focus();
         } else if (isTauri()) {
           void getCurrentWindow().hide();
         }
@@ -245,51 +242,16 @@ function App() {
               </HStack>
 
               <VStack
-                ref={memoEditorRef}
-                className={`memo-editor-layer${search.isSearchOpen && search.matches.length > 0 ? " is-search-highlighting" : ""}`}
+                className="memo-editor-layer"
                 style={{ "--memo-font-scale": fontScale / 100 } as React.CSSProperties}
                 width="100%"
               >
-                <TextArea
-                  ref={memoInput}
-                  controlClassName="memo-editor-control"
-                  label="メモの内容"
-                  isLabelHidden
-                  rows={18}
+                <MemoEditor
+                  ref={editorRef}
                   value={memo}
                   onChange={setMemo}
-                  onScroll={(event) => {
-                    const layer = highlightLayerRef.current;
-                    if (!layer) return;
-                    layer.scrollTop = event.currentTarget.scrollTop;
-                    layer.scrollLeft = event.currentTarget.scrollLeft;
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Tab") return;
-                    event.preventDefault();
-                    const input = memoInput.current;
-                    if (!input) return;
-                    // insertText経由で入れることで、通常入力と同じくundo履歴に乗ります。
-                    if (!document.execCommand("insertText", false, "\t")) {
-                      const start = input.selectionStart;
-                      const end = input.selectionEnd;
-                      setMemo(`${memo.slice(0, start)}\t${memo.slice(end)}`);
-                      requestAnimationFrame(() => input.setSelectionRange(start + 1, start + 1));
-                    }
-                  }}
                   placeholder={memoPlaceholder}
-                  hasSpellCheck={false}
                 />
-                {search.isSearchOpen && search.matches.length > 0 && (
-                  <Text
-                    ref={highlightLayerRef}
-                    as="p"
-                    className="memo-highlight-layer"
-                    aria-hidden="true"
-                  >
-                    {renderSearchHighlights(memo, search.matches, search.selectedMatchIndex)}
-                  </Text>
-                )}
               </VStack>
             </VStack>
           ) : (

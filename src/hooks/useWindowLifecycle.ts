@@ -5,11 +5,12 @@ import { listen } from "@tauri-apps/api/event";
 import { exitApp } from "../api";
 import { getErrorMessage } from "../errors";
 import type { useAppUpdate } from "./useAppUpdate";
+import type { MemoEditorHandle } from "../components/MemoEditor";
 
 type AppUpdate = ReturnType<typeof useAppUpdate>;
 
 interface WindowLifecycleOptions {
-  memoInput: RefObject<HTMLTextAreaElement | null>;
+  editor: RefObject<MemoEditorHandle | null>;
   currentPage: "memo" | "list";
   isDirty: boolean;
   hasPendingAction: boolean;
@@ -25,7 +26,7 @@ interface WindowLifecycleOptions {
  * アップデート適用を終了の流れに組み込む、といった連携を持ちます。
  */
 export function useWindowLifecycle({
-  memoInput,
+  editor,
   currentPage,
   isDirty,
   hasPendingAction,
@@ -57,9 +58,9 @@ export function useWindowLifecycle({
 
   useEffect(() => {
     if (!document.hasFocus()) return;
-    if (currentPage === "memo" && !isQuitDialogOpen) memoInput.current?.focus();
+    if (currentPage === "memo" && !isQuitDialogOpen) editor.current?.focus();
     if (currentPage === "list") document.getElementById("note-list-panel")?.focus();
-  }, [currentPage, isQuitDialogOpen, memoInput]);
+  }, [currentPage, isQuitDialogOpen, editor]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -75,7 +76,7 @@ export function useWindowLifecycle({
       requestAnimationFrame(() => {
         if (isQuitDialogOpenRef.current) return;
         if (currentPageRef.current === "memo") {
-          memoInput.current?.focus();
+          editor.current?.focus();
         } else {
           document.getElementById("note-list-panel")?.focus();
         }
@@ -145,7 +146,7 @@ export function useWindowLifecycle({
       unlistenTrayQuit?.();
       unlistenWindowShown?.();
     };
-  }, [memoInput]);
+  }, [editor]);
 
   /** 未保存のメモを保存してからアプリを閉じます。 */
   async function saveAndQuit() {

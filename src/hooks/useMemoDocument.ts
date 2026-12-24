@@ -3,6 +3,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { saveNote, saveNoteAsNew, type NoteDocument } from "../api";
 import type { PendingAction } from "../components/AppDialogs";
 import { getErrorMessage } from "../errors";
+import type { MemoEditorHandle } from "../components/MemoEditor";
 
 const memoPlaceholders = [
   "メモを書き留める",
@@ -22,7 +23,7 @@ function randomMemoPlaceholder() {
 }
 
 interface MemoDocumentOptions {
-  memoInput: RefObject<HTMLTextAreaElement | null>;
+  editor: RefObject<MemoEditorHandle | null>;
   /** 新規メモや開いたメモを表示するときに、メモ画面へ切り替えます。 */
   onShowMemo: () => void;
   /** 一覧からメモを実際に開いたときに、一覧の検索語と一緒に呼ばれます。 */
@@ -34,7 +35,7 @@ interface MemoDocumentOptions {
  * 保存・新規・開く・削除時の切り替えをまとめたフックです。
  * 未保存のまま切り替えようとしたときの確認待ち状態もここで持ちます。
  */
-export function useMemoDocument({ memoInput, onShowMemo, onOpenNote }: MemoDocumentOptions) {
+export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocumentOptions) {
   const [placeholder, setPlaceholder] = useState<string>(memoPlaceholders[0]);
   const [memo, setMemo] = useState("");
   const [savedMemo, setSavedMemo] = useState("");
@@ -68,7 +69,7 @@ export function useMemoDocument({ memoInput, onShowMemo, onOpenNote }: MemoDocum
     try {
       const savedFilename = await save(content, filename);
       if (documentGenerationRef.current !== generation) return false;
-      const hasMoreChanges = memoInput.current?.value !== content;
+      const hasMoreChanges = editor.current !== null && editor.current.getValue() !== content;
       setFilename(savedFilename);
       setSavedMemo(content);
       return !hasMoreChanges;
@@ -105,7 +106,7 @@ export function useMemoDocument({ memoInput, onShowMemo, onOpenNote }: MemoDocum
     setPlaceholder(randomMemoPlaceholder());
     setPendingAction(null);
     onShowMemo();
-    memoInput.current?.focus();
+    editor.current?.focus();
   }
 
   /** 未保存の変更があれば確認し、新規メモへ移ります。 */
