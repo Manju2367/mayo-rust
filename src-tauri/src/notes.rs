@@ -135,10 +135,9 @@ fn strip_list_marker(text: &str) -> Option<&str> {
             return None;
         }
         let after_digits = &text[digits..];
-        let after_mark = after_digits
+        after_digits
             .strip_prefix(". ")
-            .or_else(|| after_digits.strip_prefix(") "))?;
-        after_mark
+            .or_else(|| after_digits.strip_prefix(") "))?
     };
 
     // チェックボックス（[ ] / [x] の後に空白）ならそれも除きます。
@@ -157,34 +156,31 @@ fn strip_inline_markdown(text: &str) -> String {
     let mut rest = text;
     while !rest.is_empty() {
         // リンク [文字](URL) は表示文字だけを残します。
-        if let Some(after_open) = rest.strip_prefix('[') {
-            if let Some(close) = after_open.find("](") {
-                if let Some(end) = after_open[close + 2..].find(')') {
-                    result.push_str(&after_open[..close]);
-                    rest = &after_open[close + 2 + end + 1..];
-                    continue;
-                }
-            }
+        if let Some(after_open) = rest.strip_prefix('[')
+            && let Some(close) = after_open.find("](")
+            && let Some(end) = after_open[close + 2..].find(')')
+        {
+            result.push_str(&after_open[..close]);
+            rest = &after_open[close + 2 + end + 1..];
+            continue;
         }
         // 太字 **文字** は中身だけを残します。
-        if let Some(after_open) = rest.strip_prefix("**") {
-            if let Some(close) = after_open.find("**") {
-                if close > 0 {
-                    result.push_str(&after_open[..close]);
-                    rest = &after_open[close + 2..];
-                    continue;
-                }
-            }
+        if let Some(after_open) = rest.strip_prefix("**")
+            && let Some(close) = after_open.find("**")
+            && close > 0
+        {
+            result.push_str(&after_open[..close]);
+            rest = &after_open[close + 2..];
+            continue;
         }
         // インラインコード `文字` は中身だけを残します。
-        if let Some(after_open) = rest.strip_prefix('`') {
-            if let Some(close) = after_open.find('`') {
-                if close > 0 {
-                    result.push_str(&after_open[..close]);
-                    rest = &after_open[close + 1..];
-                    continue;
-                }
-            }
+        if let Some(after_open) = rest.strip_prefix('`')
+            && let Some(close) = after_open.find('`')
+            && close > 0
+        {
+            result.push_str(&after_open[..close]);
+            rest = &after_open[close + 1..];
+            continue;
         }
         let character = rest.chars().next().unwrap();
         result.push(character);
