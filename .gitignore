@@ -11,7 +11,6 @@ node_modules
 dist
 # ビルド時に公式リポジトリから取得するフォント（scripts/fetch-bold-font.mjs）
 public/MPLUS2-Bold.otf
-public/MPLUS2-ExtraBold.otf
 dist-ssr
 *.local
 
