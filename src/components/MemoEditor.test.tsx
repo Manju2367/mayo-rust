@@ -14,12 +14,16 @@ describe("MemoEditor", () => {
     const ref = createRef<MemoEditorHandle>();
     const onChange = vi.fn();
     const { container } = render(
-      <MemoEditor ref={ref} value="牛乳を買う" onChange={onChange} placeholder="メモ" />,
+      <MemoEditor
+        ref={ref}
+        value="牛乳を買う"
+        onChange={onChange}
+        placeholder="メモ"
+        searchMatches={[{ start: 0, end: 2 }]}
+        activeSearchMatchIndex={0}
+      />,
     );
 
-    act(() => {
-      ref.current?.setSearchHighlights([{ start: 0, end: 2 }], 0);
-    });
     expect(container.querySelector(".memo-search-highlight-active")?.textContent).toBe("牛乳");
 
     act(() => {
@@ -37,12 +41,91 @@ describe("MemoEditor", () => {
   it("外部から値が変わったらundoで前の内容へ戻れない", () => {
     const ref = createRef<MemoEditorHandle>();
     const { rerender } = render(
-      <MemoEditor ref={ref} value="前のメモ" onChange={() => {}} placeholder="メモ" />,
+      <MemoEditor
+        ref={ref}
+        value="前のメモ"
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[]}
+        activeSearchMatchIndex={0}
+      />,
     );
-    rerender(<MemoEditor ref={ref} value="次のメモ" onChange={() => {}} placeholder="メモ" />);
+    rerender(
+      <MemoEditor
+        ref={ref}
+        value="次のメモ"
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[]}
+        activeSearchMatchIndex={0}
+      />,
+    );
     act(() => {
       ref.current?.undo();
     });
     expect(ref.current?.getValue()).toBe("次のメモ");
+  });
+
+  it("値が差し替わっても検索ハイライトが付け直される", () => {
+    // 一覧検索からメモを開く場面の再現です。本文の差し替えで
+    // エディタ状態が作り直されても、ハイライトが残らなければいけません。
+    const ref = createRef<MemoEditorHandle>();
+    const { container, rerender } = render(
+      <MemoEditor
+        ref={ref}
+        value="前のメモ"
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[]}
+        activeSearchMatchIndex={0}
+      />,
+    );
+    rerender(
+      <MemoEditor
+        ref={ref}
+        value="牛乳を買う"
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[{ start: 0, end: 2 }]}
+        activeSearchMatchIndex={0}
+      />,
+    );
+    expect(container.querySelector(".memo-search-highlight-active")?.textContent).toBe("牛乳");
+  });
+
+  it("Ctrl+Shift+Zでredoできる", () => {
+    const ref = createRef<MemoEditorHandle>();
+    const { container } = render(
+      <MemoEditor
+        ref={ref}
+        value="牛乳を買う"
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[]}
+        activeSearchMatchIndex={0}
+      />,
+    );
+    act(() => {
+      ref.current?.replaceRange(0, 2, "卵");
+    });
+    act(() => {
+      ref.current?.undo();
+    });
+    expect(ref.current?.getValue()).toBe("牛乳を買う");
+
+    const content = container.querySelector(".cm-content");
+    const event = new KeyboardEvent("keydown", {
+      key: "Z",
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    // CodeMirrorはShift付き文字キーをkeyCodeから判定します。
+    Object.defineProperty(event, "keyCode", { value: 90 });
+    act(() => {
+      content?.dispatchEvent(event);
+    });
+    expect(ref.current?.getValue()).toBe("卵を買う");
   });
 });

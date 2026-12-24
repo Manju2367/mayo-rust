@@ -26,8 +26,11 @@ interface MemoDocumentOptions {
   editor: RefObject<MemoEditorHandle | null>;
   /** 新規メモや開いたメモを表示するときに、メモ画面へ切り替えます。 */
   onShowMemo: () => void;
-  /** 一覧からメモを実際に開いたときに、一覧の検索語と一緒に呼ばれます。 */
-  onOpenNote?: (note: NoteDocument, searchQuery?: string) => void;
+  /**
+   * 一覧からメモを実際に開いたときに、一覧の検索語と一緒に呼ばれます。
+   * 検索欄へフォーカスを移した場合はtrueを返してください。
+   */
+  onOpenNote?: (note: NoteDocument, searchQuery?: string) => boolean | void;
 }
 
 /**
@@ -97,6 +100,15 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
     return performSave(saveNoteAsNew, "新規保存失敗");
   }
 
+  /**
+   * 描画が終わってからエディタへフォーカスします。
+   * 一覧画面から切り替えた直後はエディタがまだ生成されていないため、
+   * 同期的にfocus()を呼んでも届きません。
+   */
+  function focusEditorSoon() {
+    requestAnimationFrame(() => editor.current?.focus());
+  }
+
   /** 保存済みメモを保護してから、空の新規メモへ切り替えます。 */
   function applyNewMemo() {
     documentGenerationRef.current += 1;
@@ -106,7 +118,7 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
     setPlaceholder(randomMemoPlaceholder());
     setPendingAction(null);
     onShowMemo();
-    editor.current?.focus();
+    focusEditorSoon();
   }
 
   /** 未保存の変更があれば確認し、新規メモへ移ります。 */
@@ -136,7 +148,9 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
     setFilename(note.filename);
     setPendingAction(null);
     onShowMemo();
-    onOpenNote?.(note, searchQuery);
+    const searchFocused = onOpenNote?.(note, searchQuery) === true;
+    // 検索欄へフォーカスする引き継ぎ時は、そちらを優先します。
+    if (!searchFocused) focusEditorSoon();
   }
 
   /** 開いているメモが一覧から削除されたら、空の新規メモに戻します。 */

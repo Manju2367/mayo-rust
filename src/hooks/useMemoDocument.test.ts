@@ -37,15 +37,13 @@ function setup() {
       getValue: () => editorValue.current,
       replaceRange: () => true,
       undo: () => true,
-      setSearchHighlights: () => {},
-      clearSearchHighlights: () => {},
       refresh: () => {},
     },
   };
   const onShowMemo = vi.fn();
-  const onOpenNote = vi.fn();
+  const onOpenNote = vi.fn((): boolean | void => undefined);
   const { result } = renderHook(() => useMemoDocument({ editor, onShowMemo, onOpenNote }));
-  return { result, editorValue, onShowMemo, onOpenNote };
+  return { result, editor, editorValue, onShowMemo, onOpenNote };
 }
 
 beforeEach(() => {
@@ -267,5 +265,36 @@ describe("useMemoDocumentの検索語引き継ぎ", () => {
     act(() => result.current.requestOpenNote({ filename: "次.txt", content: "牛乳" }, "牛乳"));
     act(() => result.current.confirmPendingAction());
     expect(onOpenNote).toHaveBeenCalledWith({ filename: "次.txt", content: "牛乳" }, "牛乳");
+  });
+});
+
+describe("useMemoDocumentのフォーカス", () => {
+  it("リストでメモを選んだらエディタへフォーカスする", () => {
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 0;
+    });
+    try {
+      const { result, editor } = setup();
+      act(() => result.current.requestOpenNote({ filename: "次.txt", content: "内容" }));
+      expect(editor.current.focus).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("検索欄へフォーカスする引き継ぎ時はエディタへ移さない", () => {
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 0;
+    });
+    try {
+      const { result, editor, onOpenNote } = setup();
+      onOpenNote.mockReturnValue(true);
+      act(() => result.current.requestOpenNote({ filename: "次.txt", content: "牛乳" }, "牛乳"));
+      expect(editor.current.focus).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

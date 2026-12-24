@@ -10,8 +10,6 @@ function setup(memo: string) {
       getValue: () => memo,
       replaceRange: () => true,
       undo: () => true,
-      setSearchHighlights: () => {},
-      clearSearchHighlights: () => {},
       refresh: () => {},
     },
   };

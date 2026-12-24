@@ -68,7 +68,8 @@ function App() {
     editor: editorRef,
     onShowMemo: () => setCurrentPage("memo"),
     onOpenNote: (note, searchQuery) => {
-      if (searchQuery) searchRef.current?.openSearchWithQuery(searchQuery, note.content);
+      if (!searchQuery) return false;
+      return searchRef.current?.openSearchWithQuery(searchQuery, note.content) ?? false;
     },
   });
   const {
@@ -251,6 +252,8 @@ function App() {
                   value={memo}
                   onChange={setMemo}
                   placeholder={memoPlaceholder}
+                  searchMatches={search.isSearchOpen ? search.matches : []}
+                  activeSearchMatchIndex={search.selectedMatchIndex}
                 />
               </VStack>
             </VStack>

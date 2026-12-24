@@ -195,15 +195,7 @@ html[data-theme="dark"] .memo-search-icon {
   border-left-color: var(--color-text-primary);
 }
 
-.memo-editor .cm-selectionBackground,
-.memo-editor .cm-focused .cm-selectionBackground {
-  background-color: var(--color-accent-muted);
-}
-
-.memo-editor .cm-content ::selection {
-  background-color: var(--color-accent-muted);
-  color: var(--color-text-primary);
-}
+/* 選択範囲の色はMemoEditor側のEditorView.themeで指定します。 */
 
 .memo-search-highlight {
   border-radius: var(--radius-inner);

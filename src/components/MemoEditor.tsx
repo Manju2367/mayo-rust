@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, drawSelection, keymap, placeholder } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, undo } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, redo, undo } from "@codemirror/commands";
 import type { SearchMatch } from "../search";
 
 /** 親コンポーネントやフックからエディタを操作するための窓口です。 */
@@ -11,9 +11,6 @@ export interface MemoEditorHandle {
   /** 範囲を置き換えます。undo履歴に乗ります。 */
   replaceRange: (start: number, end: number, text: string) => boolean;
   undo: () => boolean;
-  /** 検索一致のハイライトを付け直し、選択中の一致が見える位置へスクロールします。 */
-  setSearchHighlights: (matches: SearchMatch[], activeIndex: number) => void;
-  clearSearchHighlights: () => void;
   /** 文字倍率の変更など、表示寸法が変わったときに再計測させます。 */
   refresh: () => void;
 }
@@ -22,6 +19,9 @@ interface MemoEditorProps {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  /** 検索一致のハイライト。表示しないときは空配列を渡します。 */
+  searchMatches: SearchMatch[];
+  activeSearchMatchIndex: number;
 }
 
 interface SearchHighlightState {
@@ -54,6 +54,21 @@ const searchHighlightField = StateField.define({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+/**
+ * 選択範囲の色を、従来のtextareaの::selectionと同じ配色にします。
+ * drawSelectionの選択レイヤーはCodeMirror既定テーマの色が優先されるため、
+ * CSSファイルではなくEditorView.themeで上書きします。
+ */
+const selectionTheme = EditorView.theme({
+  "& .cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground":
+    {
+      backgroundColor: "var(--color-accent-muted)",
+    },
+  ".cm-content": {
+    color: "var(--color-text-primary)",
+  },
+});
+
 /** Tabキーでタブ文字を挿入します（従来のtextareaと同じ挙動です）。 */
 function insertTab(view: EditorView): boolean {
   const { from, to } = view.state.selection.main;
@@ -71,7 +86,7 @@ function insertTab(view: EditorView): boolean {
  * undo履歴ごと作り直して、前のメモの内容へundoで戻れないようにします。
  */
 const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEditor(
-  { value, onChange, placeholder: placeholderText },
+  { value, onChange, placeholder: placeholderText, searchMatches, activeSearchMatchIndex },
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -86,10 +101,13 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
     return [
       history(),
       drawSelection(),
+      selectionTheme,
       EditorView.lineWrapping,
       keymap.of([
         { key: "Tab", run: insertTab },
         { key: "Shift-Tab", run: insertTab },
+        // historyKeymapのredoはWindowsではCtrl+Yのみのため、Ctrl+Shift+Zも足します。
+        { key: "Mod-Shift-z", run: redo, preventDefault: true },
         ...defaultKeymap,
         ...historyKeymap,
       ]),
@@ -129,6 +147,24 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
     view.setState(EditorState.create({ doc: value, extensions: createExtensions() }));
   }, [value]);
 
+  // 検索ハイライトは値の同期より後に当てます。メモを開いた直後は
+  // エディタの生成・値の差し替えと重なるため、外側から命令的に当てると
+  // 差し替えで消えたままになることがあります。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const active = searchMatches[activeSearchMatchIndex];
+    view.dispatch({
+      effects: [
+        setSearchHighlightEffect.of({
+          matches: searchMatches,
+          activeIndex: activeSearchMatchIndex,
+        }),
+        ...(active ? [EditorView.scrollIntoView(active.start, { y: "nearest" })] : []),
+      ],
+    });
+  }, [value, searchMatches, activeSearchMatchIndex]);
+
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
@@ -152,22 +188,6 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
     undo: () => {
       const view = viewRef.current;
       return view ? undo(view) : false;
-    },
-    setSearchHighlights: (matches, activeIndex) => {
-      const view = viewRef.current;
-      if (!view) return;
-      const active = matches[activeIndex];
-      view.dispatch({
-        effects: [
-          setSearchHighlightEffect.of({ matches, activeIndex }),
-          ...(active ? [EditorView.scrollIntoView(active.start, { y: "nearest" })] : []),
-        ],
-      });
-    },
-    clearSearchHighlights: () => {
-      viewRef.current?.dispatch({
-        effects: setSearchHighlightEffect.of({ matches: [], activeIndex: 0 }),
-      });
     },
     refresh: () => viewRef.current?.requestMeasure(),
   }));

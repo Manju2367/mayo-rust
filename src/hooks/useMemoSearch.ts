@@ -35,15 +35,6 @@ export function useMemoSearch(memo: string, { editor }: MemoSearchRefs) {
   isSearchOpenRef.current = isSearchOpen;
   isReplaceOpenRef.current = isReplaceOpen;
 
-  // 一致箇所のハイライトをエディタへ反映します。閉じたら消します。
-  useEffect(() => {
-    if (isSearchOpen && matches.length > 0) {
-      editor.current?.setSearchHighlights(matches, selectedMatchIndex);
-    } else {
-      editor.current?.clearSearchHighlights();
-    }
-  }, [isSearchOpen, matches, selectedMatchIndex, editor]);
-
   useEffect(() => {
     if (!isSearchOpen) return;
     requestAnimationFrame(() => {
@@ -67,10 +58,10 @@ export function useMemoSearch(memo: string, { editor }: MemoSearchRefs) {
    * 本文に一致する最初の語だけを使い、なければ開きません。
    * フォーカスは検索欄に当てますが、全選択はしません。
    */
-  function openSearchWithQuery(query: string, content: string) {
+  function openSearchWithQuery(query: string, content: string): boolean {
     const terms = query.split(/\s+/u).filter((term) => term !== "");
     const term = terms.find((candidate) => findMatches(content, candidate).length > 0);
-    if (!term) return;
+    if (!term) return false;
     selectOnOpenRef.current = false;
     setSearchQuery(term);
     setActiveMatchIndex(0);
@@ -81,6 +72,7 @@ export function useMemoSearch(memo: string, { editor }: MemoSearchRefs) {
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
     });
+    return true;
   }
 
   /** Closes the search controls and restores focus to the memo editor. */
