@@ -114,6 +114,7 @@ function App() {
   } = useWindowLifecycle({
     editor: editorRef,
     currentPage,
+    isSearchOpen: search.isSearchOpen,
     isDirty,
     hasPendingAction: pendingAction !== null,
     saveMemo,
@@ -147,8 +148,8 @@ function App() {
         if (search.isSearchOpen) {
           search.closeSearch();
         } else if (currentPage === "list") {
+          // フォーカスはページ切替のeffectが描画後に当てます。
           setCurrentPage("memo");
-          editorRef.current?.focus();
         } else if (isTauri()) {
           void getCurrentWindow().hide();
         }

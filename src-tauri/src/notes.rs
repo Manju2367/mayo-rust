@@ -91,6 +91,118 @@ fn timestamp_title() -> String {
     format!("メモ-{timestamp}")
 }
 
+/// Markdownの先頭行から、記号を除いた平文を取り出します。
+/// 対象はライブ表示する記法（見出し・リスト・チェックボックス・太字・
+/// インラインコード・リンク）だけで、成立していない記号はそのまま残します。
+fn markdown_plain_text(first_line: &str) -> String {
+    let mut text = first_line.trim_start().to_owned();
+
+    // 見出し（#〜###### の後に空白か行末）なら記号と閉じ記号を除きます。
+    let heading_marks = text.chars().take_while(|c| *c == '#').count();
+    if (1..=6).contains(&heading_marks) {
+        let rest = &text[heading_marks..];
+        if rest.is_empty() || rest.starts_with([' ', '\t']) {
+            text = rest.trim().trim_end_matches('#').trim_end().to_owned();
+        }
+    } else if let Some(rest) = strip_list_marker(&text) {
+        text = rest.to_owned();
+    }
+
+    // 太字・コード・リンクは入れ子がありうるので、変化がなくなるまで繰り返します。
+    for _ in 0..10 {
+        let next = strip_inline_markdown(&text);
+        if next == text {
+            break;
+        }
+        text = next;
+    }
+    text.trim().to_owned()
+}
+
+/// 箇条書き・番号リスト・チェックボックスの行頭記号を除きます。
+/// リストとして成立していない場合はNoneを返します。
+fn strip_list_marker(text: &str) -> Option<&str> {
+    let rest = if let Some(rest) = text
+        .strip_prefix("- ")
+        .or_else(|| text.strip_prefix("* "))
+        .or_else(|| text.strip_prefix("+ "))
+    {
+        rest
+    } else {
+        // 番号リスト（1. / 1) の後に空白）です。
+        let digits = text.chars().take_while(|c| c.is_ascii_digit()).count();
+        if digits == 0 {
+            return None;
+        }
+        let after_digits = &text[digits..];
+        let after_mark = after_digits
+            .strip_prefix(". ")
+            .or_else(|| after_digits.strip_prefix(") "))?;
+        after_mark
+    };
+
+    // チェックボックス（[ ] / [x] の後に空白）ならそれも除きます。
+    let rest = rest.trim_start();
+    for marker in ["[ ] ", "[x] ", "[X] "] {
+        if let Some(after) = rest.strip_prefix(marker) {
+            return Some(after.trim_start());
+        }
+    }
+    Some(rest.trim_start())
+}
+
+/// 太字・インラインコード・リンクの記号を1巡分だけ除きます。
+fn strip_inline_markdown(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        // リンク [文字](URL) は表示文字だけを残します。
+        if let Some(after_open) = rest.strip_prefix('[') {
+            if let Some(close) = after_open.find("](") {
+                if let Some(end) = after_open[close + 2..].find(')') {
+                    result.push_str(&after_open[..close]);
+                    rest = &after_open[close + 2 + end + 1..];
+                    continue;
+                }
+            }
+        }
+        // 太字 **文字** は中身だけを残します。
+        if let Some(after_open) = rest.strip_prefix("**") {
+            if let Some(close) = after_open.find("**") {
+                if close > 0 {
+                    result.push_str(&after_open[..close]);
+                    rest = &after_open[close + 2..];
+                    continue;
+                }
+            }
+        }
+        // インラインコード `文字` は中身だけを残します。
+        if let Some(after_open) = rest.strip_prefix('`') {
+            if let Some(close) = after_open.find('`') {
+                if close > 0 {
+                    result.push_str(&after_open[..close]);
+                    rest = &after_open[close + 1..];
+                    continue;
+                }
+            }
+        }
+        let character = rest.chars().next().unwrap();
+        result.push(character);
+        rest = &rest[character.len_utf8()..];
+    }
+    result
+}
+
+/// 先頭行からファイル名のタイトルを決めます。
+/// .mdのときだけMarkdown記号を除いた平文を使い、.txtは従来通りです。
+fn title_for_first_line(first_line: &str, extension: &str) -> String {
+    if extension == "md" {
+        title_from_first_line(&markdown_plain_text(first_line))
+    } else {
+        title_from_first_line(first_line)
+    }
+}
+
 /// 先頭行を旧Mayoと同じ禁止文字・予約語・長さの規則でタイトルにします。
 fn title_from_first_line(first_line: &str) -> String {
     let mut title: String = first_line
@@ -295,7 +407,7 @@ fn save_note_in_directory(
                 .file_stem()
                 .and_then(|stem| stem.to_str())
                 .unwrap_or("メモ");
-            let content_title = title_from_first_line(first_line);
+            let content_title = title_for_first_line(first_line, extension);
 
             if first_line.trim().is_empty() || is_numbered_copy(current_title, &content_title) {
                 current_title.to_owned()
@@ -303,7 +415,7 @@ fn save_note_in_directory(
                 content_title
             }
         }
-        None => title_from_first_line(first_line),
+        None => title_for_first_line(first_line, extension),
     };
 
     let Some(current_filename) = current_filename else {
@@ -341,17 +453,27 @@ pub fn save_note_as_new(
         validate_filename(filename)?;
     }
 
+    let directory = notes_directory(&app)?;
+    save_note_as_new_in_directory(&directory, &note, current_filename.as_deref(), extension)
+}
+
+/// 指定ディレクトリへ新しいファイルとして保存します（テスト用に切り出した本体です）。
+fn save_note_as_new_in_directory(
+    directory: &Path,
+    note: &str,
+    current_filename: Option<&str>,
+    extension: &str,
+) -> Result<String, String> {
     let first_line = note.split('\n').next().unwrap_or_default();
-    let title = match &current_filename {
+    let title = match current_filename {
         Some(filename) if first_line.trim().is_empty() => Path::new(filename)
             .file_stem()
             .and_then(|stem| stem.to_str())
             .unwrap_or("メモ")
             .to_owned(),
-        _ => title_from_first_line(first_line),
+        _ => title_for_first_line(first_line, extension),
     };
-    let directory = notes_directory(&app)?;
-    save_new_note(&directory, &title, &note, extension)
+    save_new_note(directory, &title, note, extension)
 }
 
 #[tauri::command]
@@ -843,6 +965,51 @@ mod tests {
         assert!(validate_filename("../メモ.md").is_err());
         assert!(validate_extension("md").is_ok());
         assert!(validate_extension("exe").is_err());
+    }
+
+    #[test]
+    fn markdown_title_uses_plain_text() {
+        // 見出し・チェックボックス・太字・コード・リンクの記号を除きます。
+        assert_eq!(markdown_plain_text("# タイトル"), "タイトル");
+        assert_eq!(
+            markdown_plain_text("### **太字**な見出し ##"),
+            "太字な見出し"
+        );
+        assert_eq!(markdown_plain_text("- [ ] 買い物"), "買い物");
+        assert_eq!(markdown_plain_text("1. 手順"), "手順");
+        assert_eq!(
+            markdown_plain_text("**太字**と`code`と[文字](https://example.com)"),
+            "太字とcodeと文字"
+        );
+        // 成立していない記号はそのまま残します。
+        assert_eq!(markdown_plain_text("#タイトル"), "#タイトル");
+        assert_eq!(markdown_plain_text("-項目"), "-項目");
+        assert_eq!(markdown_plain_text("**閉じていない"), "**閉じていない");
+    }
+
+    #[test]
+    fn save_md_note_names_file_from_plain_title() {
+        let directory = test_directory("md-plain-title");
+
+        // 新規保存では見出し記号を除いた名前になります。
+        let filename = save_note_in_directory(&directory, "# タイトル\n本文", None, "md").unwrap();
+        assert_eq!(filename, "タイトル.md");
+
+        // .txtでは従来通り記号を含んだ名前のままです。
+        let filename = save_note_in_directory(&directory, "# タイトル\n本文", None, "txt").unwrap();
+        assert_eq!(filename, "# タイトル.txt");
+
+        // 拡張子切替の保存でも平文の名前へ寄ります。
+        fs::write(directory.join("# 旅行.txt"), "# 旅行\n切符").unwrap();
+        let filename =
+            save_note_in_directory(&directory, "# 旅行\n切符", Some("# 旅行.txt"), "md").unwrap();
+        assert_eq!(filename, "旅行.md");
+
+        // 新規保存（save as new）でも同じです。
+        let filename =
+            save_note_as_new_in_directory(&directory, "- [ ] 買い物\n牛乳", None, "md").unwrap();
+        assert_eq!(filename, "買い物.md");
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

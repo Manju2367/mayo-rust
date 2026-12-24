@@ -132,6 +132,11 @@ export function buildMarkdownDecorations(state: EditorState): {
     decorations.push(Decoration.mark({ class: className }).range(from, to));
   }
 
+  /** カーソル時に見えるMarkdown記号を薄くし、本文と区別できるようにします。 */
+  function markMarker(from: number, to: number) {
+    mark(from, to, "memo-md-marker");
+  }
+
   const cursor = syntaxTree(state).cursor();
   do {
     const node = cursor.node;
@@ -148,8 +153,10 @@ export function buildMarkdownDecorations(state: EditorState): {
       decorations.push(
         Decoration.line({ class: `memo-md-heading memo-md-h${level}` }).range(line.from),
       );
-      if (!isActiveLine(node.from)) {
-        const marks = node.getChildren("HeaderMark");
+      const marks = node.getChildren("HeaderMark");
+      if (isActiveLine(node.from)) {
+        for (const headerMark of marks) markMarker(headerMark.from, headerMark.to);
+      } else {
         const first = marks[0];
         if (first) {
           let end = first.to;
@@ -170,7 +177,10 @@ export function buildMarkdownDecorations(state: EditorState): {
       // 対象は ** 形式だけです（__ は生テキストのままにします）。
       if (marks.length === 2 && doc.sliceString(marks[0].from, marks[0].to).startsWith("*")) {
         mark(marks[0].to, marks[1].from, "memo-md-strong");
-        if (!selectionIntersects(node.from, node.to)) {
+        if (selectionIntersects(node.from, node.to)) {
+          markMarker(marks[0].from, marks[0].to);
+          markMarker(marks[1].from, marks[1].to);
+        } else {
           hide(marks[0].from, marks[0].to);
           hide(marks[1].from, marks[1].to);
         }
@@ -179,7 +189,10 @@ export function buildMarkdownDecorations(state: EditorState): {
       const marks = node.getChildren("CodeMark");
       if (marks.length === 2) {
         mark(marks[0].to, marks[1].from, "memo-md-code");
-        if (!selectionIntersects(node.from, node.to)) {
+        if (selectionIntersects(node.from, node.to)) {
+          markMarker(marks[0].from, marks[0].to);
+          markMarker(marks[1].from, marks[1].to);
+        } else {
           hide(marks[0].from, marks[0].to);
           hide(marks[1].from, marks[1].to);
         }
@@ -190,7 +203,10 @@ export function buildMarkdownDecorations(state: EditorState): {
         const textFrom = marks[0].to;
         const textTo = marks[1].from;
         mark(textFrom, textTo, "memo-md-link");
-        if (!selectionIntersects(node.from, node.to)) {
+        if (selectionIntersects(node.from, node.to)) {
+          markMarker(node.from, textFrom);
+          markMarker(textTo, node.to);
+        } else {
           hide(node.from, textFrom);
           hide(textTo, node.to);
         }
@@ -228,7 +244,9 @@ export function buildMarkdownDecorations(state: EditorState): {
         }
         mark(textFrom, line.to, "memo-md-task-done");
       }
-      if (!isActiveLine(item.from)) {
+      if (isActiveLine(item.from)) {
+        markMarker(listMark.from, taskMarker.to);
+      } else {
         const widget = Decoration.replace({
           widget: new CheckboxWidget(checked, taskMarker.from + 1),
         });
@@ -239,8 +257,10 @@ export function buildMarkdownDecorations(state: EditorState): {
     }
 
     if (item.parent?.name === "OrderedList") {
-      mark(listMark.from, listMark.to, "memo-md-list-mark");
-    } else if (markerText === "-" && !isActiveLine(item.from)) {
+      mark(listMark.from, listMark.to, "memo-md-list-mark memo-md-marker");
+    } else if (markerText === "-" && isActiveLine(item.from)) {
+      markMarker(listMark.from, listMark.to);
+    } else if (markerText === "-") {
       const widget = Decoration.replace({ widget: new BulletWidget() });
       decorations.push(widget.range(listMark.from, listMark.to));
       atomic.push(widget.range(listMark.from, listMark.to));

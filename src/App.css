@@ -369,6 +369,12 @@ html[data-theme="dark"] .memo-search-icon {
   color: var(--color-text-secondary);
 }
 
+/* カーソル時に見えるMarkdown記号は薄くして、本文と区別します。 */
+.memo-editor .memo-md-marker {
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-normal, normal);
+}
+
 .memo-editor .memo-md-task-done {
   color: var(--color-text-secondary);
   text-decoration: line-through;

@@ -96,7 +96,7 @@ describe("markdownLivePreviewの装飾", () => {
     const doc = "1. 番号\n本文";
     const { collected } = decorationsAt(doc, doc.length);
     expect(collected.some((d) => d.hasWidget)).toBe(false);
-    const marker = collected.find((d) => d.className === "memo-md-list-mark");
+    const marker = collected.find((d) => d.className?.includes("memo-md-list-mark"));
     expect(marker && doc.slice(marker.from, marker.to)).toBe("1.");
   });
 
@@ -113,6 +113,21 @@ describe("markdownLivePreviewの装飾", () => {
     // 記号を隠す装飾も、見出しクラスも付きません。
     expect(hiddenRanges(doc, doc.length)).toEqual([]);
     expect(collected.some((d) => d.className?.includes("memo-md-heading"))).toBe(false);
+  });
+
+  it("カーソル時に見える記号には薄くするクラスが付く", () => {
+    const doc = "# 見出し **太字**と[文字](https://example.com)\n- [ ] 未完";
+    const markersAt = (cursor: number) =>
+      decorationsAt(doc, cursor)
+        .collected.filter((d) => d.className === "memo-md-marker")
+        .map((d) => doc.slice(d.from, d.to));
+
+    expect(markersAt(3)).toContain("#");
+    expect(markersAt(doc.indexOf("太字") + 1)).toEqual(expect.arrayContaining(["**", "**"]));
+    expect(markersAt(doc.indexOf("文字") + 1)).toEqual(
+      expect.arrayContaining(["[", "](https://example.com)"]),
+    );
+    expect(markersAt(doc.length)).toContain("- [ ]");
   });
 
   it("隠れた記号はatomicRangesに入る", () => {

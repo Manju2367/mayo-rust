@@ -12,6 +12,8 @@ type AppUpdate = ReturnType<typeof useAppUpdate>;
 interface WindowLifecycleOptions {
   editor: RefObject<MemoEditorHandle | null>;
   currentPage: "memo" | "list";
+  /** 検索欄が開いている間は、ページ切替でエディタへフォーカスを奪いません。 */
+  isSearchOpen: boolean;
   isDirty: boolean;
   hasPendingAction: boolean;
   saveMemo: () => Promise<boolean>;
@@ -28,6 +30,7 @@ interface WindowLifecycleOptions {
 export function useWindowLifecycle({
   editor,
   currentPage,
+  isSearchOpen,
   isDirty,
   hasPendingAction,
   saveMemo,
@@ -56,11 +59,21 @@ export function useWindowLifecycle({
     isDialogOpenRef.current = isQuitDialogOpen || hasPendingAction;
   }, [currentPage, isDirty, isQuitDialogOpen, hasPendingAction]);
 
+  // ページ切替直後は切替先がまだ描画されていないことがあるため、
+  // 描画後のフレームでフォーカスします（同期的に呼ぶと届きません）。
   useEffect(() => {
-    if (!document.hasFocus()) return;
-    if (currentPage === "memo" && !isQuitDialogOpen) editor.current?.focus();
-    if (currentPage === "list") document.getElementById("note-list-panel")?.focus();
-  }, [currentPage, isQuitDialogOpen, editor]);
+    if (isQuitDialogOpen) return;
+    const frame = requestAnimationFrame(() => {
+      if (currentPage === "memo") {
+        // 一覧検索引き継ぎで検索欄へフォーカスする経路を壊さないよう、
+        // 検索欄が開いている間はエディタへ移しません。
+        if (!isSearchOpen) editor.current?.focus();
+      } else {
+        document.getElementById("note-list-panel")?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [currentPage, isQuitDialogOpen, isSearchOpen, editor]);
 
   useEffect(() => {
     if (!isTauri()) return;
