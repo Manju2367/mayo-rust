@@ -41,4 +41,4 @@ Windows起動時に自動で起動させたい場合は、タスクトレイのM
 
 ## フォント
 
-本文にはM PLUS 2 Medium、太字にはM PLUS 2 Boldを使っています。Boldはリポジトリに含めず、`npm run dev` / `npm run build` の前に公式リポジトリ（[coz-m/MPLUS_FONTS](https://github.com/coz-m/MPLUS_FONTS)）の固定コミットから取得し、SHA-256を検証して `public/MPLUS2-Bold.otf` に配置します。初回取得にはネットワーク接続が必要ですが、取得済みの場合は再取得しません。ライセンスはSIL Open Font License 1.1で、`public/MPLUS2-OFL.txt` に同梱しています。
+本文にはM PLUS 2 Medium、見出しやUIの太字にはM PLUS 2 Bold、Markdownの太字にはM PLUS 2 ExtraBoldを使っています。BoldとExtraBoldはリポジトリに含めず、`npm run dev` / `npm run build` の前に公式リポジトリ（[coz-m/MPLUS_FONTS](https://github.com/coz-m/MPLUS_FONTS)）の固定コミットから取得し、SHA-256を検証して `public/MPLUS2-Bold.otf` と `public/MPLUS2-ExtraBold.otf` に配置します。初回取得にはネットワーク接続が必要ですが、取得済みの場合は再取得しません。ライセンスはSIL Open Font License 1.1で、`public/MPLUS2-OFL.txt` に同梱しています。
