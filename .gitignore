@@ -9,6 +9,8 @@ lerna-debug.log*
 
 node_modules
 dist
+# ビルド時に公式リポジトリから取得するフォント（scripts/fetch-bold-font.mjs）
+public/MPLUS2-Bold.otf
 dist-ssr
 *.local
 

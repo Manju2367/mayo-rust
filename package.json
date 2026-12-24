@@ -4,7 +4,10 @@
   "version": "0.6.0",
   "type": "module",
   "scripts": {
+    "fetch:font": "node scripts/fetch-bold-font.mjs",
+    "predev": "npm run fetch:font",
     "dev": "vite",
+    "prebuild": "npm run fetch:font",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",

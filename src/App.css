@@ -1,8 +1,18 @@
+/* 本文（400〜500）はMedium、semibold/bold（600〜700）はBoldを使います。
+   ライセンスは public/MPLUS2-OFL.txt を参照してください。 */
 @font-face {
   font-family: "M PLUS 2";
   src: url("/MPLUS2-Medium.otf") format("opentype");
   font-style: normal;
-  font-weight: 400 700;
+  font-weight: 400 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "M PLUS 2";
+  src: url("/MPLUS2-Bold.otf") format("opentype");
+  font-style: normal;
+  font-weight: 600 700;
   font-display: swap;
 }
 
