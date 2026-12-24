@@ -13,7 +13,8 @@ body {
 }
 
 input,
-textarea {
+textarea,
+.memo-editor .cm-content {
   -webkit-user-select: text;
   user-select: text;
 }
@@ -148,36 +149,53 @@ html[data-theme="dark"] .memo-search-icon {
   filter: invert(1);
 }
 
-.memo-editor-layer .memo-editor-control textarea {
-  font-size: calc(var(--text-body-size) * var(--memo-font-scale, 1));
-  /* 倍率で高さが変わると全体が動くため、100%時の18行分の高さに固定します。 */
-  height: calc(18 * var(--text-body-size) * var(--text-body-leading) + var(--spacing-4));
-}
-
 .memo-editor-layer {
-  position: relative;
   min-width: 0;
 }
 
-.memo-editor-layer.is-search-highlighting .memo-editor-control textarea {
-  color: transparent;
-  caret-color: var(--color-text-primary);
-  -webkit-text-fill-color: transparent;
+/* CodeMirrorエディタを、従来のAstryx TextAreaと同じ見た目に寄せます。 */
+.memo-editor .cm-editor {
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-element);
+  background-color: var(--color-background-surface);
+  color: var(--color-text-primary);
+  font-size: calc(var(--text-body-size) * var(--memo-font-scale, 1));
+  /* 倍率で高さが変わると全体が動くため、100%時の18行分の高さに固定します。 */
+  height: calc(18 * var(--text-body-size) * var(--text-body-leading) + var(--spacing-4));
+  transition: border-color var(--duration-fast);
 }
 
-.memo-highlight-layer {
-  position: absolute;
-  z-index: 2;
-  overflow: hidden;
-  margin: 0;
-  border: 0;
-  box-sizing: border-box;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  color: var(--color-text-primary);
-  background: transparent;
-  pointer-events: none;
+.memo-editor .cm-editor.cm-focused {
+  border-color: var(--color-accent);
+  outline: none;
 }
+
+.memo-editor .cm-scroller {
+  font-family: var(--font-family-body);
+  line-height: var(--text-body-leading);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-emphasized) var(--color-background-muted);
+}
+
+.memo-editor .cm-content {
+  padding: var(--spacing-1) var(--spacing-2);
+  caret-color: var(--color-text-primary);
+}
+
+.memo-editor .cm-line {
+  padding: 0;
+}
+
+.memo-editor .cm-placeholder {
+  color: var(--color-text-secondary);
+}
+
+.memo-editor .cm-cursor {
+  border-left-color: var(--color-text-primary);
+}
+
+/* 選択範囲の色はMemoEditor側のEditorView.themeで指定します。 */
 
 .memo-search-highlight {
   border-radius: var(--radius-inner);
@@ -185,7 +203,7 @@ html[data-theme="dark"] .memo-search-icon {
   color: var(--color-text-primary);
 }
 
-.memo-search-highlight[data-active="true"] {
+.memo-search-highlight-active {
   background-color: var(--color-accent);
   color: var(--color-background-card);
 }
@@ -205,29 +223,23 @@ html[data-theme="dark"] .memo-search-icon {
   padding-block-start: var(--spacing-2);
 }
 
-.note-list-panel,
-.app-shell textarea {
+.note-list-panel {
   scrollbar-width: thin;
   scrollbar-color: var(--color-border-emphasized) var(--color-background-muted);
 }
 
-.app-shell textarea::selection {
-  background-color: var(--color-accent-muted);
-  color: var(--color-text-primary);
-}
-
 .note-list-panel::-webkit-scrollbar,
-.app-shell textarea::-webkit-scrollbar {
+.memo-editor .cm-scroller::-webkit-scrollbar {
   width: var(--spacing-1);
 }
 
 .note-list-panel::-webkit-scrollbar-track,
-.app-shell textarea::-webkit-scrollbar-track {
+.memo-editor .cm-scroller::-webkit-scrollbar-track {
   background: var(--color-background-muted);
 }
 
 .note-list-panel::-webkit-scrollbar-thumb,
-.app-shell textarea::-webkit-scrollbar-thumb {
+.memo-editor .cm-scroller::-webkit-scrollbar-thumb {
   border-radius: var(--radius-full);
   background: var(--color-border-emphasized);
 }

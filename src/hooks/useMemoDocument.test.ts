@@ -30,11 +30,20 @@ function deferred<T>() {
 }
 
 function setup() {
-  const memoInput = { current: document.createElement("textarea") };
+  const editorValue = { current: "" };
+  const editor = {
+    current: {
+      focus: vi.fn(),
+      getValue: () => editorValue.current,
+      replaceRange: () => true,
+      undo: () => true,
+      refresh: () => {},
+    },
+  };
   const onShowMemo = vi.fn();
-  const onOpenNote = vi.fn();
-  const { result } = renderHook(() => useMemoDocument({ memoInput, onShowMemo, onOpenNote }));
-  return { result, memoInput, onShowMemo, onOpenNote };
+  const onOpenNote = vi.fn((): boolean | void => undefined);
+  const { result } = renderHook(() => useMemoDocument({ editor, onShowMemo, onOpenNote }));
+  return { result, editor, editorValue, onShowMemo, onOpenNote };
 }
 
 beforeEach(() => {
@@ -44,10 +53,10 @@ beforeEach(() => {
 describe("useMemoDocumentの保存", () => {
   it("保存に成功するとファイル名が付き、未保存でなくなる", async () => {
     saveNoteMock.mockResolvedValue("買い物.txt");
-    const { result, memoInput } = setup();
+    const { result, editorValue } = setup();
 
     act(() => result.current.setMemo("買い物\n牛乳"));
-    memoInput.current.value = "買い物\n牛乳";
+    editorValue.current = "買い物\n牛乳";
     expect(result.current.isDirty).toBe(true);
 
     let saved = false;
@@ -141,10 +150,10 @@ describe("useMemoDocumentの保存", () => {
   it("保存中にタイプした分は未保存として残る", async () => {
     const pending = deferred<string>();
     saveNoteMock.mockReturnValue(pending.promise);
-    const { result, memoInput } = setup();
+    const { result, editorValue } = setup();
 
     act(() => result.current.setMemo("保存する内容"));
-    memoInput.current.value = "保存する内容";
+    editorValue.current = "保存する内容";
     let saving!: Promise<boolean>;
     act(() => {
       saving = result.current.saveMemo();
@@ -152,7 +161,7 @@ describe("useMemoDocumentの保存", () => {
 
     // 保存完了前に続きをタイプした状態を再現します。
     act(() => result.current.setMemo("保存する内容と続き"));
-    memoInput.current.value = "保存する内容と続き";
+    editorValue.current = "保存する内容と続き";
 
     let saved = true;
     await act(async () => {
@@ -185,10 +194,10 @@ describe("useMemoDocumentの保存", () => {
 
   it("新規保存は新しいファイル名で開き直す", async () => {
     saveNoteAsNewMock.mockResolvedValue("メモ (1).txt");
-    const { result, memoInput } = setup();
+    const { result, editorValue } = setup();
 
     act(() => result.current.requestOpenNote({ filename: "メモ.txt", content: "内容" }));
-    memoInput.current.value = "内容";
+    editorValue.current = "内容";
     await act(async () => {
       await result.current.saveMemoAsNew();
     });
@@ -256,5 +265,36 @@ describe("useMemoDocumentの検索語引き継ぎ", () => {
     act(() => result.current.requestOpenNote({ filename: "次.txt", content: "牛乳" }, "牛乳"));
     act(() => result.current.confirmPendingAction());
     expect(onOpenNote).toHaveBeenCalledWith({ filename: "次.txt", content: "牛乳" }, "牛乳");
+  });
+});
+
+describe("useMemoDocumentのフォーカス", () => {
+  it("リストでメモを選んだらエディタへフォーカスする", () => {
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 0;
+    });
+    try {
+      const { result, editor } = setup();
+      act(() => result.current.requestOpenNote({ filename: "次.txt", content: "内容" }));
+      expect(editor.current.focus).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("検索欄へフォーカスする引き継ぎ時はエディタへ移さない", () => {
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 0;
+    });
+    try {
+      const { result, editor, onOpenNote } = setup();
+      onOpenNote.mockReturnValue(true);
+      act(() => result.current.requestOpenNote({ filename: "次.txt", content: "牛乳" }, "牛乳"));
+      expect(editor.current.focus).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

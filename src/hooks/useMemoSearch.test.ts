@@ -3,21 +3,17 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useMemoSearch } from "./useMemoSearch";
 
-// jsdomにはResizeObserverがないため、ハイライト位置合わせ用に代用品を置きます。
-globalThis.ResizeObserver = class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-};
-
 function setup(memo: string) {
-  const refs = {
-    memoInput: { current: document.createElement("textarea") },
-    memoEditor: { current: document.createElement("div") },
-    highlightLayer: { current: document.createElement("div") },
-    fontScale: 100,
+  const editor = {
+    current: {
+      focus: () => {},
+      getValue: () => memo,
+      replaceRange: () => true,
+      undo: () => true,
+      refresh: () => {},
+    },
   };
-  return renderHook(() => useMemoSearch(memo, refs));
+  return renderHook(() => useMemoSearch(memo, { editor }));
 }
 
 describe("useMemoSearchの一覧検索からの引き継ぎ", () => {

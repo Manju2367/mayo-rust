@@ -1,0 +1,198 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, EditorView, drawSelection, keymap, placeholder } from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap, redo, undo } from "@codemirror/commands";
+import type { SearchMatch } from "../search";
+
+/** 親コンポーネントやフックからエディタを操作するための窓口です。 */
+export interface MemoEditorHandle {
+  focus: () => void;
+  getValue: () => string;
+  /** 範囲を置き換えます。undo履歴に乗ります。 */
+  replaceRange: (start: number, end: number, text: string) => boolean;
+  undo: () => boolean;
+  /** 文字倍率の変更など、表示寸法が変わったときに再計測させます。 */
+  refresh: () => void;
+}
+
+interface MemoEditorProps {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  /** 検索一致のハイライト。表示しないときは空配列を渡します。 */
+  searchMatches: SearchMatch[];
+  activeSearchMatchIndex: number;
+}
+
+interface SearchHighlightState {
+  matches: SearchMatch[];
+  activeIndex: number;
+}
+
+const setSearchHighlightEffect = StateEffect.define<SearchHighlightState>();
+
+const searchHighlightField = StateField.define({
+  create: () => Decoration.none,
+  update(decorations, transaction) {
+    let next = decorations.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (!effect.is(setSearchHighlightEffect)) continue;
+      const { matches, activeIndex } = effect.value;
+      next = Decoration.set(
+        matches.map((match, index) =>
+          Decoration.mark({
+            class:
+              index === activeIndex
+                ? "memo-search-highlight memo-search-highlight-active"
+                : "memo-search-highlight",
+          }).range(match.start, match.end),
+        ),
+      );
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+/**
+ * 選択範囲の色を、従来のtextareaの::selectionと同じ配色にします。
+ * drawSelectionの選択レイヤーはCodeMirror既定テーマの色が優先されるため、
+ * CSSファイルではなくEditorView.themeで上書きします。
+ */
+const selectionTheme = EditorView.theme({
+  "& .cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground":
+    {
+      backgroundColor: "var(--color-accent-muted)",
+    },
+  ".cm-content": {
+    color: "var(--color-text-primary)",
+  },
+});
+
+/** Tabキーでタブ文字を挿入します（従来のtextareaと同じ挙動です）。 */
+function insertTab(view: EditorView): boolean {
+  const { from, to } = view.state.selection.main;
+  view.dispatch({
+    changes: { from, to, insert: "\t" },
+    selection: { anchor: from + 1 },
+    scrollIntoView: true,
+  });
+  return true;
+}
+
+/**
+ * メモ本文のエディタです。CodeMirror 6でプレーンテキストを編集します。
+ * 本文の正は親が持つ文字列で、外部から値が変わったら（メモの切り替えなど）
+ * undo履歴ごと作り直して、前のメモの内容へundoで戻れないようにします。
+ */
+const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEditor(
+  { value, onChange, placeholder: placeholderText, searchMatches, activeSearchMatchIndex },
+  ref,
+) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const placeholderCompartmentRef = useRef(new Compartment());
+  const placeholderRef = useRef(placeholderText);
+  placeholderRef.current = placeholderText;
+
+  function createExtensions() {
+    return [
+      history(),
+      drawSelection(),
+      selectionTheme,
+      EditorView.lineWrapping,
+      keymap.of([
+        { key: "Tab", run: insertTab },
+        { key: "Shift-Tab", run: insertTab },
+        // historyKeymapのredoはWindowsではCtrl+Yのみのため、Ctrl+Shift+Zも足します。
+        { key: "Mod-Shift-z", run: redo, preventDefault: true },
+        ...defaultKeymap,
+        ...historyKeymap,
+      ]),
+      placeholderCompartmentRef.current.of(placeholder(placeholderRef.current)),
+      searchHighlightField,
+      EditorView.contentAttributes.of({
+        "aria-label": "メモの内容",
+        spellcheck: "false",
+        autocorrect: "off",
+        autocapitalize: "off",
+      }),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) onChangeRef.current(update.state.doc.toString());
+      }),
+    ];
+  }
+
+  // CodeMirrorの生成は初回だけ行い、以降の値の同期は下のeffectで扱います。
+  useEffect(() => {
+    if (!hostRef.current) return;
+    const view = new EditorView({
+      state: EditorState.create({ doc: value, extensions: createExtensions() }),
+      parent: hostRef.current,
+    });
+    viewRef.current = view;
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 外部からの値変更（メモを開く・新規・削除）は履歴ごと差し替えます。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || view.state.doc.toString() === value) return;
+    view.setState(EditorState.create({ doc: value, extensions: createExtensions() }));
+  }, [value]);
+
+  // 検索ハイライトは値の同期より後に当てます。メモを開いた直後は
+  // エディタの生成・値の差し替えと重なるため、外側から命令的に当てると
+  // 差し替えで消えたままになることがあります。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const active = searchMatches[activeSearchMatchIndex];
+    view.dispatch({
+      effects: [
+        setSearchHighlightEffect.of({
+          matches: searchMatches,
+          activeIndex: activeSearchMatchIndex,
+        }),
+        ...(active ? [EditorView.scrollIntoView(active.start, { y: "nearest" })] : []),
+      ],
+    });
+  }, [value, searchMatches, activeSearchMatchIndex]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: placeholderCompartmentRef.current.reconfigure(placeholder(placeholderText)),
+    });
+  }, [placeholderText]);
+
+  useImperativeHandle(ref, () => ({
+    focus: () => viewRef.current?.focus(),
+    getValue: () => viewRef.current?.state.doc.toString() ?? "",
+    replaceRange: (start, end, text) => {
+      const view = viewRef.current;
+      if (!view) return false;
+      view.dispatch({
+        changes: { from: start, to: end, insert: text },
+        selection: { anchor: start + text.length },
+      });
+      return true;
+    },
+    undo: () => {
+      const view = viewRef.current;
+      return view ? undo(view) : false;
+    },
+    refresh: () => viewRef.current?.requestMeasure(),
+  }));
+
+  return <div ref={hostRef} className="memo-editor" />;
+});
+
+export default MemoEditor;

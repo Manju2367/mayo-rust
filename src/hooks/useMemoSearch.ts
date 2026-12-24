@@ -1,12 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { findMatches } from "../search";
+import type { MemoEditorHandle } from "../components/MemoEditor";
 
 interface MemoSearchRefs {
-  memoInput: RefObject<HTMLTextAreaElement | null>;
-  memoEditor: RefObject<HTMLElement | null>;
-  highlightLayer: RefObject<HTMLElement | null>;
-  /** 倍率が変わったらハイライト層の文字組みを合わせ直すために使います。 */
-  fontScale: number;
+  editor: RefObject<MemoEditorHandle | null>;
 }
 
 /**
@@ -14,10 +11,7 @@ interface MemoSearchRefs {
  * フォーカス移動、置換操作）をまとめたフックです。
  * エディタ側のrefは呼び出し側から渡してもらいます。
  */
-export function useMemoSearch(
-  memo: string,
-  { memoInput, memoEditor, highlightLayer, fontScale }: MemoSearchRefs,
-) {
+export function useMemoSearch(memo: string, { editor }: MemoSearchRefs) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isReplaceOpen, setIsReplaceOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -40,73 +34,6 @@ export function useMemoSearch(
   const selectedMatchIndex = matches.length === 0 ? 0 : activeMatchIndex % matches.length;
   isSearchOpenRef.current = isSearchOpen;
   isReplaceOpenRef.current = isReplaceOpen;
-
-  // ハイライト層をエディタの表示位置・文字組みに合わせ、選択中の一致が見えるようスクロールします。
-  useLayoutEffect(() => {
-    const input = memoInput.current;
-    const layer = highlightLayer.current;
-    const editor = memoEditor.current;
-    if (!isSearchOpen || matches.length === 0 || !input || !layer || !editor) return;
-
-    function syncLayer() {
-      if (!input || !layer || !editor) return;
-      const inputBounds = input.getBoundingClientRect();
-      const editorBounds = editor.getBoundingClientRect();
-      const computed = window.getComputedStyle(input);
-
-      layer.style.left = `${inputBounds.left - editorBounds.left}px`;
-      layer.style.top = `${inputBounds.top - editorBounds.top}px`;
-      layer.style.width = `${input.clientWidth}px`;
-      layer.style.height = `${input.clientHeight}px`;
-      layer.style.font = computed.font;
-      layer.style.lineHeight = computed.lineHeight;
-      layer.style.letterSpacing = computed.letterSpacing;
-      layer.style.wordSpacing = computed.wordSpacing;
-      layer.style.textAlign = computed.textAlign;
-      layer.style.textIndent = computed.textIndent;
-      layer.style.textTransform = computed.textTransform;
-      layer.style.direction = computed.direction;
-      layer.style.padding = computed.padding;
-      layer.style.tabSize = computed.tabSize;
-      layer.style.whiteSpace = computed.whiteSpace;
-      layer.style.overflowWrap = computed.overflowWrap;
-      layer.style.wordBreak = computed.wordBreak;
-      layer.scrollTop = input.scrollTop;
-      layer.scrollLeft = input.scrollLeft;
-
-      const activeMark = layer.querySelector<HTMLElement>('[data-active="true"]');
-      if (activeMark) {
-        const markBounds = activeMark.getBoundingClientRect();
-        const visibleTop = inputBounds.top + input.clientTop;
-        const visibleBottom = visibleTop + input.clientHeight;
-        if (markBounds.top < visibleTop) {
-          input.scrollTop -= visibleTop - markBounds.top;
-        } else if (markBounds.bottom > visibleBottom) {
-          input.scrollTop += markBounds.bottom - visibleBottom;
-        }
-        layer.scrollTop = input.scrollTop;
-      }
-    }
-
-    syncLayer();
-    const observer = new ResizeObserver(syncLayer);
-    observer.observe(input);
-    observer.observe(editor);
-    window.addEventListener("resize", syncLayer);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", syncLayer);
-    };
-  }, [
-    isSearchOpen,
-    matches,
-    memo,
-    selectedMatchIndex,
-    memoInput,
-    memoEditor,
-    highlightLayer,
-    fontScale,
-  ]);
 
   useEffect(() => {
     if (!isSearchOpen) return;
@@ -131,10 +58,10 @@ export function useMemoSearch(
    * 本文に一致する最初の語だけを使い、なければ開きません。
    * フォーカスは検索欄に当てますが、全選択はしません。
    */
-  function openSearchWithQuery(query: string, content: string) {
+  function openSearchWithQuery(query: string, content: string): boolean {
     const terms = query.split(/\s+/u).filter((term) => term !== "");
     const term = terms.find((candidate) => findMatches(content, candidate).length > 0);
-    if (!term) return;
+    if (!term) return false;
     selectOnOpenRef.current = false;
     setSearchQuery(term);
     setActiveMatchIndex(0);
@@ -145,13 +72,14 @@ export function useMemoSearch(
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
     });
+    return true;
   }
 
   /** Closes the search controls and restores focus to the memo editor. */
   function closeSearch() {
     setIsSearchOpen(false);
     setIsReplaceOpen(false);
-    requestAnimationFrame(() => memoInput.current?.focus());
+    requestAnimationFrame(() => editor.current?.focus());
   }
 
   /** フォーカスを動かさずに検索バーを閉じます（一覧画面へ移るとき用）。 */
@@ -183,20 +111,9 @@ export function useMemoSearch(
     setActiveMatchIndex((index) => (index + direction + matches.length) % matches.length);
   }
 
-  /** Replaces the selected editor text through the browser edit history. */
+  /** エディタの範囲を置き換えます（undo履歴に乗ります）。 */
   function insertMemoText(start: number, end: number, text: string) {
-    const input = memoInput.current;
-    if (!input) return false;
-    const previousFocus = document.activeElement;
-    input.focus();
-    input.setSelectionRange(start, end);
-    // 空文字への置換は選択範囲の削除として実行します（undo履歴に乗ります）。
-    const inserted =
-      text === ""
-        ? document.execCommand("delete")
-        : document.execCommand("insertText", false, text);
-    if (previousFocus instanceof HTMLElement) previousFocus.focus();
-    return inserted;
+    return editor.current?.replaceRange(start, end, text) ?? false;
   }
 
   /** 選択中の一致を置換後の文字列へ置き換えます（空文字なら削除）。 */
@@ -239,10 +156,7 @@ export function useMemoSearch(
         document.activeElement === replaceAllButton.current)
     ) {
       event.preventDefault();
-      const undoFocusTarget = document.activeElement;
-      memoInput.current?.focus();
-      document.execCommand("undo");
-      if (undoFocusTarget instanceof HTMLElement) undoFocusTarget.focus();
+      editor.current?.undo();
       return true;
     }
     if (isSearchOpenRef.current && event.key === "Tab") {

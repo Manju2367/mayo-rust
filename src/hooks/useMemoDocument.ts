@@ -3,6 +3,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { saveNote, saveNoteAsNew, type NoteDocument } from "../api";
 import type { PendingAction } from "../components/AppDialogs";
 import { getErrorMessage } from "../errors";
+import type { MemoEditorHandle } from "../components/MemoEditor";
 
 const memoPlaceholders = [
   "メモを書き留める",
@@ -22,11 +23,14 @@ function randomMemoPlaceholder() {
 }
 
 interface MemoDocumentOptions {
-  memoInput: RefObject<HTMLTextAreaElement | null>;
+  editor: RefObject<MemoEditorHandle | null>;
   /** 新規メモや開いたメモを表示するときに、メモ画面へ切り替えます。 */
   onShowMemo: () => void;
-  /** 一覧からメモを実際に開いたときに、一覧の検索語と一緒に呼ばれます。 */
-  onOpenNote?: (note: NoteDocument, searchQuery?: string) => void;
+  /**
+   * 一覧からメモを実際に開いたときに、一覧の検索語と一緒に呼ばれます。
+   * 検索欄へフォーカスを移した場合はtrueを返してください。
+   */
+  onOpenNote?: (note: NoteDocument, searchQuery?: string) => boolean | void;
 }
 
 /**
@@ -34,7 +38,7 @@ interface MemoDocumentOptions {
  * 保存・新規・開く・削除時の切り替えをまとめたフックです。
  * 未保存のまま切り替えようとしたときの確認待ち状態もここで持ちます。
  */
-export function useMemoDocument({ memoInput, onShowMemo, onOpenNote }: MemoDocumentOptions) {
+export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocumentOptions) {
   const [placeholder, setPlaceholder] = useState<string>(memoPlaceholders[0]);
   const [memo, setMemo] = useState("");
   const [savedMemo, setSavedMemo] = useState("");
@@ -68,7 +72,7 @@ export function useMemoDocument({ memoInput, onShowMemo, onOpenNote }: MemoDocum
     try {
       const savedFilename = await save(content, filename);
       if (documentGenerationRef.current !== generation) return false;
-      const hasMoreChanges = memoInput.current?.value !== content;
+      const hasMoreChanges = editor.current !== null && editor.current.getValue() !== content;
       setFilename(savedFilename);
       setSavedMemo(content);
       return !hasMoreChanges;
@@ -96,6 +100,15 @@ export function useMemoDocument({ memoInput, onShowMemo, onOpenNote }: MemoDocum
     return performSave(saveNoteAsNew, "新規保存失敗");
   }
 
+  /**
+   * 描画が終わってからエディタへフォーカスします。
+   * 一覧画面から切り替えた直後はエディタがまだ生成されていないため、
+   * 同期的にfocus()を呼んでも届きません。
+   */
+  function focusEditorSoon() {
+    requestAnimationFrame(() => editor.current?.focus());
+  }
+
   /** 保存済みメモを保護してから、空の新規メモへ切り替えます。 */
   function applyNewMemo() {
     documentGenerationRef.current += 1;
@@ -105,7 +118,7 @@ export function useMemoDocument({ memoInput, onShowMemo, onOpenNote }: MemoDocum
     setPlaceholder(randomMemoPlaceholder());
     setPendingAction(null);
     onShowMemo();
-    memoInput.current?.focus();
+    focusEditorSoon();
   }
 
   /** 未保存の変更があれば確認し、新規メモへ移ります。 */
@@ -135,7 +148,9 @@ export function useMemoDocument({ memoInput, onShowMemo, onOpenNote }: MemoDocum
     setFilename(note.filename);
     setPendingAction(null);
     onShowMemo();
-    onOpenNote?.(note, searchQuery);
+    const searchFocused = onOpenNote?.(note, searchQuery) === true;
+    // 検索欄へフォーカスする引き継ぎ時は、そちらを優先します。
+    if (!searchFocused) focusEditorSoon();
   }
 
   /** 開いているメモが一覧から削除されたら、空の新規メモに戻します。 */
