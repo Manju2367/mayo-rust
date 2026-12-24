@@ -1,6 +1,6 @@
 import { useRef, useState, type RefObject } from "react";
 import { useToast } from "@astryxdesign/core/Toast";
-import { saveNote, saveNoteAsNew, type NoteDocument } from "../api";
+import { saveNote, saveNoteAsNew, type NoteDocument, type NoteExtension } from "../api";
 import type { PendingAction } from "../components/AppDialogs";
 import { getErrorMessage } from "../errors";
 import type { MemoEditorHandle } from "../components/MemoEditor";
@@ -43,6 +43,11 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
   const [memo, setMemo] = useState("");
   const [savedMemo, setSavedMemo] = useState("");
   const [filename, setFilename] = useState<string | null>(null);
+  // ライブ表示するかどうかです。保存済みの拡張子と違う間は未保存として扱います。
+  const [isMarkdown, setIsMarkdown] = useState(false);
+  const [savedIsMarkdown, setSavedIsMarkdown] = useState(false);
+  const isMarkdownRef = useRef(false);
+  isMarkdownRef.current = isMarkdown;
   const [isSaving, setIsSaving] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const showToast = useToast();
@@ -51,7 +56,7 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
   // メモを切り替えるたびに増やし、古い保存の完了が新しいメモの状態を上書きしないようにします。
   const documentGenerationRef = useRef(0);
 
-  const isDirty = memo !== savedMemo;
+  const isDirty = memo !== savedMemo || isMarkdown !== savedIsMarkdown;
 
   /**
    * 保存処理を実行し、完了時にまだ同じメモを開いている場合だけ
@@ -59,22 +64,26 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
    * 戻り値は「現在の内容がすべて保存済みか」です。
    */
   async function performSave(
-    save: (content: string, filename: string | null) => Promise<string>,
+    save: (content: string, filename: string | null, extension: NoteExtension) => Promise<string>,
     errorMessage: string,
   ): Promise<boolean> {
     if (isSavingRef.current) return false;
 
     const content = memo;
+    const extension: NoteExtension = isMarkdown ? "md" : "txt";
     const generation = documentGenerationRef.current;
     isSavingRef.current = true;
     setIsSaving(true);
 
     try {
-      const savedFilename = await save(content, filename);
+      const savedFilename = await save(content, filename, extension);
       if (documentGenerationRef.current !== generation) return false;
-      const hasMoreChanges = editor.current !== null && editor.current.getValue() !== content;
+      const hasMoreChanges =
+        (editor.current !== null && editor.current.getValue() !== content) ||
+        isMarkdownRef.current !== (extension === "md");
       setFilename(savedFilename);
       setSavedMemo(content);
+      setSavedIsMarkdown(extension === "md");
       return !hasMoreChanges;
     } catch (error) {
       showToast({
@@ -115,6 +124,8 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
     setMemo("");
     setSavedMemo("");
     setFilename(null);
+    setIsMarkdown(false);
+    setSavedIsMarkdown(false);
     setPlaceholder(randomMemoPlaceholder());
     setPendingAction(null);
     onShowMemo();
@@ -146,6 +157,9 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
     setMemo(note.content);
     setSavedMemo(note.content);
     setFilename(note.filename);
+    const noteIsMarkdown = note.filename.toLowerCase().endsWith(".md");
+    setIsMarkdown(noteIsMarkdown);
+    setSavedIsMarkdown(noteIsMarkdown);
     setPendingAction(null);
     onShowMemo();
     const searchFocused = onOpenNote?.(note, searchQuery) === true;
@@ -160,6 +174,16 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
     setMemo("");
     setFilename(null);
     setSavedMemo("");
+    setIsMarkdown(false);
+    setSavedIsMarkdown(false);
+  }
+
+  /**
+   * ライブ表示と生テキスト表示を切り替えます。
+   * 表示はすぐ変わり、拡張子の変換は次の保存時に反映されます。
+   */
+  function toggleMarkdown() {
+    setIsMarkdown((current) => !current);
   }
 
   /** 未保存確認ダイアログで「破棄して進む」が選ばれたときの処理です。 */
@@ -179,6 +203,8 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
     memo,
     setMemo,
     filename,
+    isMarkdown,
+    toggleMarkdown,
     isDirty,
     isSaving,
     placeholder,

@@ -25,14 +25,25 @@ export interface NoteSearchResult extends NoteSummary {
 
 export type ThemeMode = "light" | "dark";
 
-/** メモを保存し、保存後のファイル名を返します。 */
-export function saveNote(note: string, currentFilename: string | null): Promise<string> {
-  return invoke<string>("save_note", { note, currentFilename });
+/** メモの拡張子です。.mdのときだけMarkdownをライブ表示します。 */
+export type NoteExtension = "txt" | "md";
+
+/** メモを保存し、保存後のファイル名を返します。拡張子が変わる場合は変換も行います。 */
+export function saveNote(
+  note: string,
+  currentFilename: string | null,
+  extension: NoteExtension,
+): Promise<string> {
+  return invoke<string>("save_note", { note, currentFilename, extension });
 }
 
 /** メモを新しいファイルとして保存し、保存したファイル名を返します。 */
-export function saveNoteAsNew(note: string, currentFilename: string | null): Promise<string> {
-  return invoke<string>("save_note_as_new", { note, currentFilename });
+export function saveNoteAsNew(
+  note: string,
+  currentFilename: string | null,
+  extension: NoteExtension,
+): Promise<string> {
+  return invoke<string>("save_note_as_new", { note, currentFilename, extension });
 }
 
 /** 更新日時の新しい順でメモ一覧を返します。 */

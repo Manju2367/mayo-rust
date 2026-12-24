@@ -3,6 +3,7 @@ import { Compartment, EditorState, StateEffect, StateField } from "@codemirror/s
 import { Decoration, EditorView, drawSelection, keymap, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, redo, undo } from "@codemirror/commands";
 import type { SearchMatch } from "../search";
+import { markdownLivePreview } from "./markdownLivePreview";
 
 /** 親コンポーネントやフックからエディタを操作するための窓口です。 */
 export interface MemoEditorHandle {
@@ -22,6 +23,8 @@ interface MemoEditorProps {
   /** 検索一致のハイライト。表示しないときは空配列を渡します。 */
   searchMatches: SearchMatch[];
   activeSearchMatchIndex: number;
+  /** .mdメモのときだけtrueにし、Markdownをライブ表示します。 */
+  markdown: boolean;
 }
 
 interface SearchHighlightState {
@@ -81,12 +84,19 @@ function insertTab(view: EditorView): boolean {
 }
 
 /**
- * メモ本文のエディタです。CodeMirror 6でプレーンテキストを編集します。
+ * メモ本文のエディタです。CodeMirror 6で編集し、.mdメモではMarkdownをライブ表示します。
  * 本文の正は親が持つ文字列で、外部から値が変わったら（メモの切り替えなど）
  * undo履歴ごと作り直して、前のメモの内容へundoで戻れないようにします。
  */
 const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEditor(
-  { value, onChange, placeholder: placeholderText, searchMatches, activeSearchMatchIndex },
+  {
+    value,
+    onChange,
+    placeholder: placeholderText,
+    searchMatches,
+    activeSearchMatchIndex,
+    markdown,
+  },
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -96,6 +106,9 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
   const placeholderCompartmentRef = useRef(new Compartment());
   const placeholderRef = useRef(placeholderText);
   placeholderRef.current = placeholderText;
+  const markdownCompartmentRef = useRef(new Compartment());
+  const markdownRef = useRef(markdown);
+  markdownRef.current = markdown;
 
   function createExtensions() {
     return [
@@ -112,6 +125,7 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
         ...historyKeymap,
       ]),
       placeholderCompartmentRef.current.of(placeholder(placeholderRef.current)),
+      markdownCompartmentRef.current.of(markdownRef.current ? markdownLivePreview() : []),
       searchHighlightField,
       EditorView.contentAttributes.of({
         "aria-label": "メモの内容",
@@ -172,6 +186,15 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
       effects: placeholderCompartmentRef.current.reconfigure(placeholder(placeholderText)),
     });
   }, [placeholderText]);
+
+  // ライブ表示と生テキスト表示の切り替えは、本文や履歴に触れず表示だけ変えます。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: markdownCompartmentRef.current.reconfigure(markdown ? markdownLivePreview() : []),
+    });
+  }, [markdown]);
 
   useImperativeHandle(ref, () => ({
     focus: () => viewRef.current?.focus(),

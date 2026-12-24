@@ -53,6 +53,8 @@ function App() {
     memo,
     setMemo,
     filename,
+    isMarkdown,
+    toggleMarkdown,
     isDirty,
     isSaving,
     placeholder: memoPlaceholder,
@@ -140,6 +142,7 @@ function App() {
       zoomIn,
       zoomOut,
       resetZoom,
+      toggleMarkdown,
       escape: () => {
         if (search.isSearchOpen) {
           search.closeSearch();
@@ -254,6 +257,7 @@ function App() {
                   placeholder={memoPlaceholder}
                   searchMatches={search.isSearchOpen ? search.matches : []}
                   activeSearchMatchIndex={search.selectedMatchIndex}
+                  markdown={isMarkdown}
                 />
               </VStack>
             </VStack>

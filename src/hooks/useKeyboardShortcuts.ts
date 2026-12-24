@@ -10,6 +10,7 @@ interface ShortcutActions {
   zoomIn: () => void;
   zoomOut: () => void;
   resetZoom: () => void;
+  toggleMarkdown: () => void;
 }
 
 interface KeyboardShortcutsOptions {
@@ -66,6 +67,15 @@ export function useKeyboardShortcuts({
       } else if (hasModifier && !event.altKey && !event.shiftKey && key === "n") {
         event.preventDefault();
         actionsRef.current.create();
+      } else if (
+        currentPageRef.current === "memo" &&
+        hasModifier &&
+        !event.altKey &&
+        event.shiftKey &&
+        key === "m"
+      ) {
+        event.preventDefault();
+        actionsRef.current.toggleMarkdown();
       } else if (hasModifier && !event.altKey && !event.shiftKey && key === "l") {
         event.preventDefault();
         actionsRef.current.toggleList();
