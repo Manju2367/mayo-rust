@@ -47,6 +47,7 @@ function App() {
   const { fontScale, zoomIn, zoomOut, resetZoom, previewFontScale, commitFontScale } =
     useMemoFontScale();
   const [noteCountText, setNoteCountText] = useState("");
+  const [hoveredLinkUrl, setHoveredLinkUrl] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState<"memo" | "list">("memo");
   const editorRef = useRef<MemoEditorHandle>(null);
   const {
@@ -97,7 +98,10 @@ function App() {
   }, [fontScale]);
 
   useEffect(() => {
-    if (currentPage === "list") search.hideSearch();
+    if (currentPage === "list") {
+      search.hideSearch();
+      setHoveredLinkUrl(null);
+    }
     // searchオブジェクトは描画のたびに作り直されるため、依存には入れません。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPage]);
@@ -259,6 +263,7 @@ function App() {
                   searchMatches={search.isSearchOpen ? search.matches : []}
                   activeSearchMatchIndex={search.selectedMatchIndex}
                   markdown={isMarkdown}
+                  onHoverLinkUrl={setHoveredLinkUrl}
                 />
               </VStack>
             </VStack>
@@ -275,11 +280,18 @@ function App() {
             </Suspense>
           )}
           <HStack className="app-footer" justify="between" vAlign="center" wrap="wrap">
-            <Text color="secondary">
-              {currentPage === "memo"
-                ? `${countCharacters(memo).toLocaleString("ja-JP")} 文字`
-                : noteCountText}
-            </Text>
+            <HStack className="app-footer-left" gap={2} vAlign="center">
+              <Text color="secondary">
+                {currentPage === "memo"
+                  ? `${countCharacters(memo).toLocaleString("ja-JP")} 文字`
+                  : noteCountText}
+              </Text>
+              {currentPage === "memo" && hoveredLinkUrl && (
+                <span className="app-footer-link-url" title={hoveredLinkUrl}>
+                  {hoveredLinkUrl}
+                </span>
+              )}
+            </HStack>
             {currentPage === "memo" && (
               <HStack gap={1} vAlign="center">
                 <Button

@@ -7,6 +7,7 @@ interface CollectedDecoration {
   from: number;
   to: number;
   className: string | undefined;
+  style: string | undefined;
   hasWidget: boolean;
 }
 
@@ -26,6 +27,7 @@ function decorationsAt(doc: string, cursor: number) {
       from: iterator.from,
       to: iterator.to,
       className: iterator.value.spec.class as string | undefined,
+      style: (iterator.value.spec.attributes as { style?: string } | undefined)?.style,
       hasWidget: iterator.value.spec.widget !== undefined,
     });
     iterator.next();
@@ -80,7 +82,8 @@ describe("markdownLivePreviewの装飾", () => {
     const doc = "- 項目\n- [ ] 未完\n- [x] 完了\n本文";
     const { collected } = decorationsAt(doc, doc.length);
     const widgets = collected.filter((d) => d.hasWidget);
-    expect(widgets.map((d) => doc.slice(d.from, d.to))).toEqual(["-", "- [ ]", "- [x]"]);
+    // 後続の空白まで固定幅の記号領域に含めます。
+    expect(widgets.map((d) => doc.slice(d.from, d.to))).toEqual(["- ", "- [ ] ", "- [x] "]);
     // チェック済みの本文には打ち消し用クラスが付きます。
     const done = collected.find((d) => d.className === "memo-md-task-done");
     expect(done && doc.slice(done.from, done.to)).toBe("完了");
@@ -97,7 +100,9 @@ describe("markdownLivePreviewの装飾", () => {
     const { collected } = decorationsAt(doc, doc.length);
     expect(collected.some((d) => d.hasWidget)).toBe(false);
     const marker = collected.find((d) => d.className?.includes("memo-md-list-mark"));
-    expect(marker && doc.slice(marker.from, marker.to)).toBe("1.");
+    // 後続の空白まで固定幅の記号領域に含めます。
+    expect(marker && doc.slice(marker.from, marker.to)).toBe("1. ");
+    expect(marker?.className).toContain("memo-md-marker-slot");
   });
 
   it("裸URLはリンクになり、文末の句読点は含まない", () => {
@@ -119,7 +124,7 @@ describe("markdownLivePreviewの装飾", () => {
     const doc = "# 見出し **太字**と[文字](https://example.com)\n- [ ] 未完";
     const markersAt = (cursor: number) =>
       decorationsAt(doc, cursor)
-        .collected.filter((d) => d.className === "memo-md-marker")
+        .collected.filter((d) => d.className?.split(" ").includes("memo-md-marker"))
         .map((d) => doc.slice(d.from, d.to));
 
     expect(markersAt(3)).toContain("#");
@@ -127,7 +132,131 @@ describe("markdownLivePreviewの装飾", () => {
     expect(markersAt(doc.indexOf("文字") + 1)).toEqual(
       expect.arrayContaining(["[", "](https://example.com)"]),
     );
-    expect(markersAt(doc.length)).toContain("- [ ]");
+    expect(markersAt(doc.length)).toContain("- [ ] ");
+  });
+
+  it("リスト行には入れ子段数に応じた行装飾が付き、行頭スペースは隠れる", () => {
+    const doc = "- 親\n    - 子\n        - 孫\n本文";
+    const { collected } = decorationsAt(doc, doc.length);
+    const listLines = collected.filter((d) => d.className === "memo-md-list-line");
+    expect(listLines.map((d) => d.style)).toEqual([
+      "--memo-md-indent: 0",
+      "--memo-md-indent: 1",
+      "--memo-md-indent: 2",
+    ]);
+    expect(hiddenRanges(doc, doc.length)).toEqual(expect.arrayContaining(["    ", "        "]));
+  });
+
+  it("カーソル行の生記号も固定幅の記号領域に入る", () => {
+    const doc = "- 項目\n本文";
+    const { collected } = decorationsAt(doc, 2);
+    const slot = collected.find((d) => d.className?.includes("memo-md-marker-slot"));
+    expect(slot && doc.slice(slot.from, slot.to)).toBe("- ");
+  });
+
+  it("続き行は行頭スペースが隠れ、親項目の段数で装飾される", () => {
+    const doc = "1. 項目\n   続きの行\n   もう一行\n本文";
+    const { collected } = decorationsAt(doc, doc.length);
+    const continuations = collected.filter((d) => d.className === "memo-md-continuation-line");
+    expect(continuations).toHaveLength(2);
+    expect(continuations.map((d) => d.style)).toEqual([
+      "--memo-md-indent: 0",
+      "--memo-md-indent: 0",
+    ]);
+    expect(hiddenRanges(doc, doc.length)).toContain("   ");
+  });
+
+  it("入れ子を挟んだ親項目の続き行も判定できる", () => {
+    const doc = "- 親\n    - 子\n  親の続き\n本文";
+    const { collected } = decorationsAt(doc, doc.length);
+    const continuations = collected.filter((d) => d.className === "memo-md-continuation-line");
+    expect(continuations).toHaveLength(1);
+    expect(doc.slice(continuations[0].from, continuations[0].from + 2)).toBe("  ");
+  });
+
+  it("Shift+Enter直後の空の続き行も装飾され、行頭スペースが隠れる", () => {
+    // 改行直後はスペースだけの行で、カーソルはその行末にあります。
+    const doc = "- 項目\n  \n本文";
+    const cursor = doc.indexOf("\n本文");
+    const { collected } = decorationsAt(doc, cursor);
+    const continuations = collected.filter((d) => d.className === "memo-md-continuation-line");
+    expect(continuations).toHaveLength(1);
+    expect(continuations[0].style).toBe("--memo-md-indent: 0");
+    expect(hiddenRanges(doc, cursor)).toContain("  ");
+
+    // 入力を始めた後も同じ装飾のままです（位置が跳ねません）。
+    const typed = "- 項目\n  続き\n本文";
+    const typedDecorations = decorationsAt(typed, typed.indexOf("続き") + 2).collected;
+    expect(
+      typedDecorations.filter((d) => d.className === "memo-md-continuation-line"),
+    ).toHaveLength(1);
+  });
+
+  it("チェックボックスの入力途中は固定幅領域に入らず生テキストで打てる", () => {
+    const slotText = (doc: string) => {
+      const { collected } = decorationsAt(doc, doc.length);
+      const slot = collected.find((d) => d.className?.includes("memo-md-marker-slot"));
+      return slot && doc.slice(slot.from, slot.to);
+    };
+    const widgetText = (doc: string, cursor: number = doc.length) => {
+      const { collected } = decorationsAt(doc, cursor);
+      return collected.filter((d) => d.hasWidget).map((d) => doc.slice(d.from, d.to));
+    };
+    // 入力途中の全状態では記号スロットを使いません。
+    for (const typing of ["-", "- [", "- []", "- [ ", "- [ ]", "- [x]"]) {
+      expect(slotText(typing)).toBeUndefined();
+      expect(widgetText(typing)).toEqual([]);
+    }
+    const typing = decorationsAt("- [", 3).collected.find((d) =>
+      d.className?.includes("memo-md-marker-typing"),
+    );
+    expect(typing && "- [".slice(typing.from, typing.to)).toBe("-");
+    // 完成した空のチェックボックスは、生記号の部品になります
+    // （カーソルを本文開始位置に置くためです）。
+    expect(widgetText("- [ ] ")).toEqual(["- [ ] "]);
+    expect(widgetText("- [] ")).toEqual(["- [] "]);
+    // 番号リストの入力途中も同様に確認します。
+    expect(slotText("1.")).toBeUndefined();
+    expect(widgetText("1. ")).toEqual(["1. "]);
+  });
+
+  it("- [] 形式もチェックボックスとして表示される", () => {
+    const doc = "- [] 未完\n本文";
+    const { collected } = decorationsAt(doc, doc.length);
+    const widgets = collected.filter((d) => d.hasWidget);
+    expect(widgets.map((d) => doc.slice(d.from, d.to))).toEqual(["- [] "]);
+    // カーソル行では生記号が固定幅領域に入ります。
+    const active = decorationsAt(doc, 5).collected;
+    const slot = active.find((d) => d.className?.includes("memo-md-marker-slot"));
+    expect(slot && doc.slice(slot.from, slot.to)).toBe("- [] ");
+  });
+
+  it("Enterで継続した直後の空項目は生記号の部品になり、カーソルが本文位置に来る", () => {
+    const widgetText = (doc: string) => {
+      const { collected, atomic } = decorationsAt(doc, doc.length);
+      return {
+        widgets: collected.filter((d) => d.hasWidget).map((d) => doc.slice(d.from, d.to)),
+        atomic: atomic.map((r) => doc.slice(r.from, r.to)),
+      };
+    };
+    // 箇条書き・番号・チェックボックス・入れ子のすべてで、
+    // 空項目の記号範囲が部品として置き換わり、矢印キーで飛ばせます。
+    expect(widgetText("- 項目\n- ").widgets).toContain("- ");
+    expect(widgetText("1. 項目\n2. ").widgets).toEqual(["2. "]);
+    expect(widgetText("- [ ] 項目\n- [ ] ").widgets).toContain("- [ ] ");
+    expect(widgetText("- 親\n    - ").widgets).toContain("- ");
+    expect(widgetText("- 項目\n- ").atomic).toContain("- ");
+    // 入力を始めると通常の生記号表示に戻ります。
+    const typed = decorationsAt("- 項目\n- あ", 8).collected;
+    expect(typed.filter((d) => d.hasWidget)).toHaveLength(1);
+    const slot = typed.find((d) => d.className?.includes("memo-md-marker-slot"));
+    expect(slot && "- 項目\n- あ".slice(slot.from, slot.to)).toBe("- ");
+  });
+
+  it("空行を挟んだ字下げ行や、リストでない字下げは続き行にしない", () => {
+    const doc = "- 項目\n\n  空行の後\n    ただの字下げ\n本文";
+    const { collected } = decorationsAt(doc, doc.length);
+    expect(collected.some((d) => d.className === "memo-md-continuation-line")).toBe(false);
   });
 
   it("隠れた記号はatomicRangesに入る", () => {

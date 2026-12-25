@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import { Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, drawSelection, keymap, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, redo, undo } from "@codemirror/commands";
@@ -25,6 +25,8 @@ interface MemoEditorProps {
   activeSearchMatchIndex: number;
   /** .mdメモのときだけtrueにし、Markdownをライブ表示します。 */
   markdown: boolean;
+  /** リンクにホバーしたとき、そのURL（外れたらnull）を通知します。 */
+  onHoverLinkUrl?: (url: string | null) => void;
 }
 
 interface SearchHighlightState {
@@ -96,6 +98,7 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
     searchMatches,
     activeSearchMatchIndex,
     markdown,
+    onHoverLinkUrl,
   },
   ref,
 ) {
@@ -109,6 +112,11 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
   const markdownCompartmentRef = useRef(new Compartment());
   const markdownRef = useRef(markdown);
   markdownRef.current = markdown;
+  const onHoverLinkUrlRef = useRef(onHoverLinkUrl);
+  onHoverLinkUrlRef.current = onHoverLinkUrl;
+  const notifyHoverLinkUrl = useCallback((url: string | null) => {
+    onHoverLinkUrlRef.current?.(url);
+  }, []);
 
   function createExtensions() {
     return [
@@ -125,7 +133,9 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
         ...historyKeymap,
       ]),
       placeholderCompartmentRef.current.of(placeholder(placeholderRef.current)),
-      markdownCompartmentRef.current.of(markdownRef.current ? markdownLivePreview() : []),
+      markdownCompartmentRef.current.of(
+        markdownRef.current ? markdownLivePreview(notifyHoverLinkUrl) : [],
+      ),
       searchHighlightField,
       EditorView.contentAttributes.of({
         "aria-label": "メモの内容",
@@ -192,9 +202,11 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: markdownCompartmentRef.current.reconfigure(markdown ? markdownLivePreview() : []),
+      effects: markdownCompartmentRef.current.reconfigure(
+        markdown ? markdownLivePreview(notifyHoverLinkUrl) : [],
+      ),
     });
-  }, [markdown]);
+  }, [markdown, notifyHoverLinkUrl]);
 
   useImperativeHandle(ref, () => ({
     focus: () => viewRef.current?.focus(),

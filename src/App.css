@@ -233,6 +233,20 @@ html[data-theme="dark"] .memo-search-icon {
   padding-block-start: var(--spacing-2);
 }
 
+/* 文字数とホバー中リンクのURLです。URLが長くてもフッターを崩さないよう省略します。 */
+.app-footer-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.app-footer-link-url {
+  color: var(--color-text-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .note-list-panel {
   scrollbar-width: thin;
   scrollbar-color: var(--color-border-emphasized) var(--color-background-muted);
@@ -374,6 +388,56 @@ html[data-theme="dark"] .memo-search-icon {
 .memo-editor .memo-md-link {
   color: var(--color-text-accent);
   text-decoration: underline;
+}
+
+/* Ctrlを押しながらリンクにホバーしたときだけポインターにします。 */
+.memo-editor .cm-editor.memo-link-pointer .cm-content,
+.memo-editor .cm-editor.memo-link-pointer .memo-md-link {
+  cursor: pointer;
+}
+
+/*
+ * リストの固定幅表示です。フォントが等幅でないため、本文の開始位置は
+ * スペース幅ではなく固定幅の記号領域と左余白で決めます。
+ * 入れ子1段は記号領域1つ分で、子項目の記号が親の本文位置に揃います。
+ */
+.memo-editor .cm-content {
+  --memo-md-marker-width: 1.75em;
+}
+
+.memo-editor .cm-line.memo-md-list-line,
+.memo-editor .cm-line.memo-md-continuation-line {
+  position: relative;
+  padding-left: calc((var(--memo-md-indent, 0) + 1) * var(--memo-md-marker-width));
+}
+
+/*
+ * 記号領域は左余白に絶対配置し、本文の流れには入れません。
+ * インラインの記号領域やwidgetBuffer（不可視のimg）が本文の前に
+ * あると、そこで改行機会が生まれ、折り返し位置のない長い単語が
+ * まるごと次の行へ送られて先頭行が空いてしまいます。
+ * 絶対配置なら本文だけが流れ、折り返し行も左余白の位置に揃います。
+ */
+.memo-editor .memo-md-list-line .cm-widgetBuffer {
+  position: absolute;
+}
+
+/* 空のリスト項目でも行の高さが潰れないようにします。 */
+.memo-editor .cm-line.memo-md-list-line {
+  min-height: calc(1em * var(--text-body-leading, 1.4));
+}
+
+.memo-editor .memo-md-marker-slot {
+  display: inline-block;
+  position: absolute;
+  left: calc(var(--memo-md-indent, 0) * var(--memo-md-marker-width));
+  min-width: var(--memo-md-marker-width);
+  vertical-align: top;
+}
+
+/* チェックボックス入力途中の記号です。位置だけ吊るし、幅は自然なままにします。 */
+.memo-editor .memo-md-marker-typing {
+  margin-left: calc(-1 * var(--memo-md-marker-width));
 }
 
 .memo-editor .memo-md-list-mark {
