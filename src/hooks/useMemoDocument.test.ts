@@ -202,7 +202,7 @@ describe("useMemoDocumentの保存", () => {
       await result.current.saveMemoAsNew();
     });
 
-    expect(saveNoteAsNewMock).toHaveBeenCalledWith("内容", "メモ.txt");
+    expect(saveNoteAsNewMock).toHaveBeenCalledWith("内容", "メモ.txt", "txt");
     expect(result.current.filename).toBe("メモ (1).txt");
   });
 });
@@ -296,5 +296,57 @@ describe("useMemoDocumentのフォーカス", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("useMemoDocumentのMarkdown切り替え", () => {
+  it(".mdメモを開くとライブ表示になり、未保存にはならない", () => {
+    const { result } = setup();
+    act(() => result.current.requestOpenNote({ filename: "買い物.md", content: "# 買い物" }));
+    expect(result.current.isMarkdown).toBe(true);
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  it("切り替え自体が未保存変更になり、保存で拡張子が反映される", async () => {
+    saveNoteMock.mockResolvedValue("買い物.md");
+    const { result, editorValue } = setup();
+    act(() => result.current.requestOpenNote({ filename: "買い物.txt", content: "買い物" }));
+    editorValue.current = "買い物";
+
+    act(() => result.current.toggleMarkdown());
+    expect(result.current.isMarkdown).toBe(true);
+    expect(result.current.isDirty).toBe(true);
+    // ファイル名は保存するまで変わりません。
+    expect(result.current.filename).toBe("買い物.txt");
+
+    await act(async () => {
+      await result.current.saveMemo();
+    });
+    expect(saveNoteMock).toHaveBeenCalledWith("買い物", "買い物.txt", "md");
+    expect(result.current.filename).toBe("買い物.md");
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  it("未保存の新規メモで切り替えると初回保存が.mdになる", async () => {
+    saveNoteMock.mockResolvedValue("買い物.md");
+    const { result, editorValue } = setup();
+    act(() => result.current.setMemo("買い物"));
+    editorValue.current = "買い物";
+    act(() => result.current.toggleMarkdown());
+
+    await act(async () => {
+      await result.current.saveMemo();
+    });
+    expect(saveNoteMock).toHaveBeenCalledWith("買い物", null, "md");
+    expect(result.current.filename).toBe("買い物.md");
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  it("切り替えたまま別のメモを開こうとすると未保存確認になる", () => {
+    const { result } = setup();
+    act(() => result.current.requestOpenNote({ filename: "買い物.txt", content: "買い物" }));
+    act(() => result.current.toggleMarkdown());
+    act(() => result.current.requestOpenNote({ filename: "次.txt", content: "次の内容" }));
+    expect(result.current.pendingAction?.type).toBe("open");
   });
 });

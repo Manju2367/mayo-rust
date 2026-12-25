@@ -21,6 +21,7 @@ describe("MemoEditor", () => {
         placeholder="メモ"
         searchMatches={[{ start: 0, end: 2 }]}
         activeSearchMatchIndex={0}
+        markdown={false}
       />,
     );
 
@@ -48,6 +49,7 @@ describe("MemoEditor", () => {
         placeholder="メモ"
         searchMatches={[]}
         activeSearchMatchIndex={0}
+        markdown={false}
       />,
     );
     rerender(
@@ -58,6 +60,7 @@ describe("MemoEditor", () => {
         placeholder="メモ"
         searchMatches={[]}
         activeSearchMatchIndex={0}
+        markdown={false}
       />,
     );
     act(() => {
@@ -78,6 +81,7 @@ describe("MemoEditor", () => {
         placeholder="メモ"
         searchMatches={[]}
         activeSearchMatchIndex={0}
+        markdown={false}
       />,
     );
     rerender(
@@ -88,6 +92,7 @@ describe("MemoEditor", () => {
         placeholder="メモ"
         searchMatches={[{ start: 0, end: 2 }]}
         activeSearchMatchIndex={0}
+        markdown={false}
       />,
     );
     expect(container.querySelector(".memo-search-highlight-active")?.textContent).toBe("牛乳");
@@ -103,6 +108,7 @@ describe("MemoEditor", () => {
         placeholder="メモ"
         searchMatches={[]}
         activeSearchMatchIndex={0}
+        markdown={false}
       />,
     );
     act(() => {
@@ -127,5 +133,46 @@ describe("MemoEditor", () => {
       content?.dispatchEvent(event);
     });
     expect(ref.current?.getValue()).toBe("卵を買う");
+  });
+
+  it("markdown有効時はチェックボックスが表示され、クリックで切り替わる", () => {
+    const ref = createRef<MemoEditorHandle>();
+    const onChange = vi.fn();
+    const { container } = render(
+      <MemoEditor
+        ref={ref}
+        value={"# 見出し\n- [ ] 未完\n本文"}
+        onChange={onChange}
+        placeholder="メモ"
+        searchMatches={[]}
+        activeSearchMatchIndex={0}
+        markdown={true}
+      />,
+    );
+
+    const checkbox = container.querySelector<HTMLInputElement>(".memo-md-checkbox");
+    expect(checkbox).not.toBeNull();
+    expect(checkbox?.checked).toBe(false);
+
+    act(() => {
+      checkbox?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    });
+    expect(ref.current?.getValue()).toBe("# 見出し\n- [x] 未完\n本文");
+    expect(onChange).toHaveBeenLastCalledWith("# 見出し\n- [x] 未完\n本文");
+  });
+
+  it("markdown無効時は記号がそのまま表示される", () => {
+    const { container } = render(
+      <MemoEditor
+        value={"# 見出し\n- [ ] 未完"}
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[]}
+        activeSearchMatchIndex={0}
+        markdown={false}
+      />,
+    );
+    expect(container.querySelector(".memo-md-checkbox")).toBeNull();
+    expect(container.querySelector(".cm-content")?.textContent).toContain("# 見出し");
   });
 });

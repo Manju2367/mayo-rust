@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -296,6 +297,9 @@ function NoteList({
               onClick={() => void handleOpenNote(note)}
             >
               {isSearching ? renderFilenameHighlights(note.filename, searchQuery) : note.filename}
+              {note.filename.toLowerCase().endsWith(".md") && (
+                <Badge label="MD" variant="neutral" className="note-md-badge" />
+              )}
             </Button>
             {note.snippet && (
               <Text as="span" color="secondary" className="note-snippet">

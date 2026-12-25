@@ -54,13 +54,27 @@ fn notes_directory(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(directory)
 }
 
-/// メモ保存先の外へ出ない `.txt` ファイル名か検証します。
+/// メモとして扱う拡張子（.txt / .md）かどうかを返します。
+fn is_note_filename(filename: &str) -> bool {
+    let lower = filename.to_ascii_lowercase();
+    lower.ends_with(".txt") || lower.ends_with(".md")
+}
+
+/// 保存先の拡張子を検証します。フロントからは "txt" か "md" が渡ります。
+fn validate_extension(extension: &str) -> Result<&str, String> {
+    match extension {
+        "txt" | "md" => Ok(extension),
+        _ => Err("メモの拡張子が不正です。".to_owned()),
+    }
+}
+
+/// メモ保存先の外へ出ないファイル名か検証します。
 fn validate_filename(filename: &str) -> Result<(), String> {
     if filename.is_empty()
         || filename == "."
         || filename == ".."
         || filename.contains(['/', '\\'])
-        || !filename.to_ascii_lowercase().ends_with(".txt")
+        || !is_note_filename(filename)
     {
         return Err("メモのファイル名が不正です。".to_owned());
     }
@@ -75,6 +89,114 @@ fn timestamp_title() -> String {
         .unwrap_or_default()
         .as_millis();
     format!("メモ-{timestamp}")
+}
+
+/// Markdownの先頭行から、記号を除いた平文を取り出します。
+/// 対象はライブ表示する記法（見出し・リスト・チェックボックス・太字・
+/// インラインコード・リンク）だけで、成立していない記号はそのまま残します。
+fn markdown_plain_text(first_line: &str) -> String {
+    let mut text = first_line.trim_start().to_owned();
+
+    // 見出し（#〜###### の後に空白か行末）なら記号と閉じ記号を除きます。
+    let heading_marks = text.chars().take_while(|c| *c == '#').count();
+    if (1..=6).contains(&heading_marks) {
+        let rest = &text[heading_marks..];
+        if rest.is_empty() || rest.starts_with([' ', '\t']) {
+            text = rest.trim().trim_end_matches('#').trim_end().to_owned();
+        }
+    } else if let Some(rest) = strip_list_marker(&text) {
+        text = rest.to_owned();
+    }
+
+    // 太字・コード・リンクは入れ子がありうるので、変化がなくなるまで繰り返します。
+    for _ in 0..10 {
+        let next = strip_inline_markdown(&text);
+        if next == text {
+            break;
+        }
+        text = next;
+    }
+    text.trim().to_owned()
+}
+
+/// 箇条書き・番号リスト・チェックボックスの行頭記号を除きます。
+/// リストとして成立していない場合はNoneを返します。
+fn strip_list_marker(text: &str) -> Option<&str> {
+    let rest = if let Some(rest) = text
+        .strip_prefix("- ")
+        .or_else(|| text.strip_prefix("* "))
+        .or_else(|| text.strip_prefix("+ "))
+    {
+        rest
+    } else {
+        // 番号リスト（1. / 1) の後に空白）です。
+        let digits = text.chars().take_while(|c| c.is_ascii_digit()).count();
+        if digits == 0 {
+            return None;
+        }
+        let after_digits = &text[digits..];
+        after_digits
+            .strip_prefix(". ")
+            .or_else(|| after_digits.strip_prefix(") "))?
+    };
+
+    // チェックボックス（[ ] / [x] の後に空白）ならそれも除きます。
+    let rest = rest.trim_start();
+    for marker in ["[ ] ", "[x] ", "[X] "] {
+        if let Some(after) = rest.strip_prefix(marker) {
+            return Some(after.trim_start());
+        }
+    }
+    Some(rest.trim_start())
+}
+
+/// 太字・インラインコード・リンクの記号を1巡分だけ除きます。
+fn strip_inline_markdown(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        // リンク [文字](URL) は表示文字だけを残します。
+        if let Some(after_open) = rest.strip_prefix('[')
+            && let Some(close) = after_open.find("](")
+            && let Some(end) = after_open[close + 2..].find(')')
+        {
+            result.push_str(&after_open[..close]);
+            rest = &after_open[close + 2 + end + 1..];
+            continue;
+        }
+        // 太字 **文字** は中身だけを残します。
+        if let Some(after_open) = rest.strip_prefix("**")
+            && let Some(close) = after_open.find("**")
+            && close > 0
+        {
+            result.push_str(&after_open[..close]);
+            rest = &after_open[close + 2..];
+            continue;
+        }
+        // インラインコード `文字` は中身だけを残します。
+        if let Some(after_open) = rest.strip_prefix('`')
+            && let Some(close) = after_open.find('`')
+            && close > 0
+        {
+            result.push_str(&after_open[..close]);
+            rest = &after_open[close + 1..];
+            continue;
+        }
+        let character = rest.chars().next().unwrap();
+        result.push(character);
+        rest = &rest[character.len_utf8()..];
+    }
+    result
+}
+
+/// 先頭行からファイル名のタイトルを決めます。
+/// .mdのときだけMarkdown記号を除いた平文を使い、.txtは従来通りです。
+fn title_for_first_line(first_line: &str, extension: &str) -> String {
+    if extension == "md" {
+        title_from_first_line(&markdown_plain_text(first_line))
+    } else {
+        title_from_first_line(first_line)
+    }
 }
 
 /// 先頭行を旧Mayoと同じ禁止文字・予約語・長さの規則でタイトルにします。
@@ -144,7 +266,7 @@ fn write_note_atomically(directory: &Path, filename: &str, note: &str) -> Result
     let mut attempt = 0_u64;
 
     let (temporary_path, mut temporary_file) = loop {
-        // 一覧に出ないよう `.txt` 以外の名前を使います。
+        // 一覧に出ないようメモ以外の拡張子の名前を使います。
         let temporary_path =
             directory.join(format!(".mayo-save-{}-{attempt}.tmp", std::process::id()));
         match OpenOptions::new()
@@ -179,15 +301,21 @@ fn write_note_atomically(directory: &Path, filename: &str, note: &str) -> Result
     Ok(())
 }
 
-/// 空きがある `.txt` 名を番号付きで選び、新しいメモを既存ファイルへ上書きせず保存します。
-fn save_new_note(directory: &Path, title: &str, note: &str) -> Result<String, String> {
+/// 空きがあるファイル名を番号付きで選び、新しいメモを既存ファイルへ上書きせず保存します。
+/// ナンバリングは拡張子ごとに独立します（同名の .txt があっても .md はそのまま使えます）。
+fn save_new_note(
+    directory: &Path,
+    title: &str,
+    note: &str,
+    extension: &str,
+) -> Result<String, String> {
     let mut number = 0_u64;
 
     loop {
         let filename = if number == 0 {
-            format!("{title}.txt")
+            format!("{title}.{extension}")
         } else {
-            format!("{title} ({number}).txt")
+            format!("{title} ({number}).{extension}")
         };
         let path = directory.join(&filename);
         // 先に空ファイルで名前を確保し、既存メモを上書きしないようにします。
@@ -213,18 +341,20 @@ fn save_new_note(directory: &Path, title: &str, note: &str) -> Result<String, St
 }
 
 /// リネーム先のファイル名を、既存ファイルと衝突しない番号付きで選びます。
+/// 拡張子は指定されたものを使い、変換時も衝突すればナンバリングします。
 fn available_rename_filename(
     directory: &Path,
     title: &str,
     current_filename: &str,
+    extension: &str,
 ) -> Result<String, String> {
     let mut number = 0_u64;
 
     loop {
         let filename = if number == 0 {
-            format!("{title}.txt")
+            format!("{title}.{extension}")
         } else {
-            format!("{title} ({number}).txt")
+            format!("{title} ({number}).{extension}")
         };
 
         // 大文字小文字だけが違う場合は同じファイルとして、現在の名前を保ちます。
@@ -243,23 +373,37 @@ fn available_rename_filename(
 
 #[tauri::command]
 /// メモを保存し、現在のファイル名を返します。
+/// 拡張子が現在のファイルと違う場合は、保存時に変換します。
 pub fn save_note(
     app: AppHandle,
     note: String,
     current_filename: Option<String>,
+    extension: String,
 ) -> Result<String, String> {
-    if let Some(filename) = &current_filename {
+    let directory = notes_directory(&app)?;
+    save_note_in_directory(&directory, &note, current_filename.as_deref(), &extension)
+}
+
+/// 指定ディレクトリへメモを保存します（テスト用に切り出した本体です）。
+fn save_note_in_directory(
+    directory: &Path,
+    note: &str,
+    current_filename: Option<&str>,
+    extension: &str,
+) -> Result<String, String> {
+    let extension = validate_extension(extension)?;
+    if let Some(filename) = current_filename {
         validate_filename(filename)?;
     }
 
     let first_line = note.split('\n').next().unwrap_or_default();
-    let title = match &current_filename {
+    let title = match current_filename {
         Some(filename) => {
             let current_title = Path::new(filename)
                 .file_stem()
                 .and_then(|stem| stem.to_str())
                 .unwrap_or("メモ");
-            let content_title = title_from_first_line(first_line);
+            let content_title = title_for_first_line(first_line, extension);
 
             if first_line.trim().is_empty() || is_numbered_copy(current_title, &content_title) {
                 current_title.to_owned()
@@ -267,27 +411,26 @@ pub fn save_note(
                 content_title
             }
         }
-        None => title_from_first_line(first_line),
+        None => title_for_first_line(first_line, extension),
     };
-    let directory = notes_directory(&app)?;
 
     let Some(current_filename) = current_filename else {
-        return save_new_note(&directory, &title, &note);
+        return save_new_note(directory, &title, note, extension);
     };
 
-    let filename = available_rename_filename(&directory, &title, &current_filename)?;
+    let filename = available_rename_filename(directory, &title, current_filename, extension)?;
     let next_path = directory.join(&filename);
-    let current_path = directory.join(&current_filename);
+    let current_path = directory.join(current_filename);
     if current_filename != filename {
         fs::rename(&current_path, &next_path)
             .map_err(|error| format!("メモの名前を変更できませんでした: {error}"))?;
-        if let Err(error) = write_note_atomically(&directory, &filename, &note) {
+        if let Err(error) = write_note_atomically(directory, &filename, note) {
             // 書き込みに失敗しても元の内容は残っているので、名前だけ戻します。
             let _ = fs::rename(&next_path, &current_path);
             return Err(error);
         }
     } else {
-        write_note_atomically(&directory, &filename, &note)?;
+        write_note_atomically(directory, &filename, note)?;
     }
 
     Ok(filename)
@@ -299,26 +442,38 @@ pub fn save_note_as_new(
     app: AppHandle,
     note: String,
     current_filename: Option<String>,
+    extension: String,
 ) -> Result<String, String> {
+    let extension = validate_extension(&extension)?;
     if let Some(filename) = &current_filename {
         validate_filename(filename)?;
     }
 
+    let directory = notes_directory(&app)?;
+    save_note_as_new_in_directory(&directory, &note, current_filename.as_deref(), extension)
+}
+
+/// 指定ディレクトリへ新しいファイルとして保存します（テスト用に切り出した本体です）。
+fn save_note_as_new_in_directory(
+    directory: &Path,
+    note: &str,
+    current_filename: Option<&str>,
+    extension: &str,
+) -> Result<String, String> {
     let first_line = note.split('\n').next().unwrap_or_default();
-    let title = match &current_filename {
+    let title = match current_filename {
         Some(filename) if first_line.trim().is_empty() => Path::new(filename)
             .file_stem()
             .and_then(|stem| stem.to_str())
             .unwrap_or("メモ")
             .to_owned(),
-        _ => title_from_first_line(first_line),
+        _ => title_for_first_line(first_line, extension),
     };
-    let directory = notes_directory(&app)?;
-    save_new_note(&directory, &title, &note)
+    save_new_note(directory, &title, note, extension)
 }
 
 #[tauri::command]
-/// 更新日時の新しい順で `.txt` メモの一覧を返します。
+/// 更新日時の新しい順でメモの一覧を返します。
 pub fn list_notes(app: AppHandle) -> Result<Vec<NoteSummary>, String> {
     let directory = notes_directory(&app)?;
     let entries = fs::read_dir(&directory)
@@ -336,7 +491,7 @@ pub fn list_notes(app: AppHandle) -> Result<Vec<NoteSummary>, String> {
         }
 
         let filename = entry.file_name().to_string_lossy().into_owned();
-        if !filename.to_ascii_lowercase().ends_with(".txt") {
+        if !is_note_filename(&filename) {
             continue;
         }
 
@@ -480,7 +635,7 @@ fn search_notes_in_directory(
             continue;
         }
         let filename = entry.file_name().to_string_lossy().into_owned();
-        if !filename.to_ascii_lowercase().ends_with(".txt") {
+        if !is_note_filename(&filename) {
             continue;
         }
         // 読めないメモは検索対象から外し、他のメモの検索は続けます。
@@ -605,7 +760,7 @@ mod tests {
         let directory = test_directory("save-new");
         fs::write(directory.join("買い物.txt"), "既存").unwrap();
 
-        let filename = save_new_note(&directory, "買い物", "本文").unwrap();
+        let filename = save_new_note(&directory, "買い物", "本文", "txt").unwrap();
 
         assert_eq!(filename, "買い物 (1).txt");
         assert_eq!(
@@ -623,7 +778,7 @@ mod tests {
     fn rename_filename_uses_title_when_free() {
         let directory = test_directory("free");
 
-        let filename = available_rename_filename(&directory, "買い物", "旅行.txt").unwrap();
+        let filename = available_rename_filename(&directory, "買い物", "旅行.txt", "txt").unwrap();
 
         assert_eq!(filename, "買い物.txt");
         fs::remove_dir_all(directory).unwrap();
@@ -635,7 +790,7 @@ mod tests {
         fs::write(directory.join("買い物.txt"), "").unwrap();
         fs::write(directory.join("買い物 (1).txt"), "").unwrap();
 
-        let filename = available_rename_filename(&directory, "買い物", "旅行.txt").unwrap();
+        let filename = available_rename_filename(&directory, "買い物", "旅行.txt", "txt").unwrap();
 
         assert_eq!(filename, "買い物 (2).txt");
         fs::remove_dir_all(directory).unwrap();
@@ -647,7 +802,7 @@ mod tests {
         fs::write(directory.join("買い物 (1).txt"), "").unwrap();
 
         let filename =
-            available_rename_filename(&directory, "買い物 (1)", "買い物 (1).txt").unwrap();
+            available_rename_filename(&directory, "買い物 (1)", "買い物 (1).txt", "txt").unwrap();
 
         assert_eq!(filename, "買い物 (1).txt");
         fs::remove_dir_all(directory).unwrap();
@@ -658,7 +813,7 @@ mod tests {
         let directory = test_directory("case-only");
         fs::write(directory.join("Foo.txt"), "").unwrap();
 
-        let filename = available_rename_filename(&directory, "foo", "Foo.txt").unwrap();
+        let filename = available_rename_filename(&directory, "foo", "Foo.txt", "txt").unwrap();
 
         assert_eq!(filename, "Foo.txt");
         fs::remove_dir_all(directory).unwrap();
@@ -718,6 +873,139 @@ mod tests {
             text,
             format!("…{}牛乳{}…", "あ".repeat(15), "い".repeat(15))
         );
+    }
+
+    #[test]
+    fn save_new_note_numbers_per_extension() {
+        let directory = test_directory("save-new-md");
+        fs::write(directory.join("買い物.txt"), "既存").unwrap();
+
+        // 同名の .txt があっても .md は番号なしで使えます。
+        let filename = save_new_note(&directory, "買い物", "本文", "md").unwrap();
+        assert_eq!(filename, "買い物.md");
+
+        // .md 同士が衝突したらナンバリングします。
+        let filename = save_new_note(&directory, "買い物", "本文2", "md").unwrap();
+        assert_eq!(filename, "買い物 (1).md");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn save_note_converts_extension_and_keeps_content() {
+        let directory = test_directory("convert-ext");
+        fs::write(directory.join("買い物.txt"), "買い物\n牛乳").unwrap();
+
+        let filename =
+            save_note_in_directory(&directory, "買い物\n牛乳と卵", Some("買い物.txt"), "md")
+                .unwrap();
+
+        assert_eq!(filename, "買い物.md");
+        assert!(!directory.join("買い物.txt").exists());
+        assert_eq!(
+            fs::read_to_string(directory.join("買い物.md")).unwrap(),
+            "買い物\n牛乳と卵"
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn save_note_conversion_numbers_when_target_exists() {
+        let directory = test_directory("convert-ext-taken");
+        fs::write(directory.join("買い物.txt"), "買い物\n牛乳").unwrap();
+        fs::write(directory.join("買い物.md"), "別のメモ").unwrap();
+
+        let filename =
+            save_note_in_directory(&directory, "買い物\n牛乳", Some("買い物.txt"), "md").unwrap();
+
+        assert_eq!(filename, "買い物 (1).md");
+        assert_eq!(
+            fs::read_to_string(directory.join("買い物.md")).unwrap(),
+            "別のメモ"
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn save_note_keeps_md_extension_on_rename() {
+        let directory = test_directory("rename-md");
+        fs::write(directory.join("買い物.md"), "買い物\n牛乳").unwrap();
+
+        let filename =
+            save_note_in_directory(&directory, "旅行\n切符", Some("買い物.md"), "md").unwrap();
+
+        assert_eq!(filename, "旅行.md");
+        assert!(!directory.join("買い物.md").exists());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn search_includes_md_notes() {
+        let directory = test_directory("search-md");
+        fs::write(directory.join("買い物.md"), "# 買い物\n牛乳を買う").unwrap();
+        fs::write(directory.join("日記.txt"), "牛乳は飲んだ").unwrap();
+        fs::write(directory.join("無関係.csv"), "牛乳").unwrap();
+
+        let results = search_notes_in_directory(&directory, "牛乳").unwrap();
+        let mut filenames: Vec<&str> = results.iter().map(|r| r.filename.as_str()).collect();
+        filenames.sort();
+        assert_eq!(filenames, vec!["日記.txt", "買い物.md"]);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn validate_filename_accepts_md_and_rejects_others() {
+        assert!(validate_filename("メモ.md").is_ok());
+        assert!(validate_filename("メモ.MD").is_ok());
+        assert!(validate_filename("メモ.txt").is_ok());
+        assert!(validate_filename("メモ.csv").is_err());
+        assert!(validate_filename("../メモ.md").is_err());
+        assert!(validate_extension("md").is_ok());
+        assert!(validate_extension("exe").is_err());
+    }
+
+    #[test]
+    fn markdown_title_uses_plain_text() {
+        // 見出し・チェックボックス・太字・コード・リンクの記号を除きます。
+        assert_eq!(markdown_plain_text("# タイトル"), "タイトル");
+        assert_eq!(
+            markdown_plain_text("### **太字**な見出し ##"),
+            "太字な見出し"
+        );
+        assert_eq!(markdown_plain_text("- [ ] 買い物"), "買い物");
+        assert_eq!(markdown_plain_text("1. 手順"), "手順");
+        assert_eq!(
+            markdown_plain_text("**太字**と`code`と[文字](https://example.com)"),
+            "太字とcodeと文字"
+        );
+        // 成立していない記号はそのまま残します。
+        assert_eq!(markdown_plain_text("#タイトル"), "#タイトル");
+        assert_eq!(markdown_plain_text("-項目"), "-項目");
+        assert_eq!(markdown_plain_text("**閉じていない"), "**閉じていない");
+    }
+
+    #[test]
+    fn save_md_note_names_file_from_plain_title() {
+        let directory = test_directory("md-plain-title");
+
+        // 新規保存では見出し記号を除いた名前になります。
+        let filename = save_note_in_directory(&directory, "# タイトル\n本文", None, "md").unwrap();
+        assert_eq!(filename, "タイトル.md");
+
+        // .txtでは従来通り記号を含んだ名前のままです。
+        let filename = save_note_in_directory(&directory, "# タイトル\n本文", None, "txt").unwrap();
+        assert_eq!(filename, "# タイトル.txt");
+
+        // 拡張子切替の保存でも平文の名前へ寄ります。
+        fs::write(directory.join("# 旅行.txt"), "# 旅行\n切符").unwrap();
+        let filename =
+            save_note_in_directory(&directory, "# 旅行\n切符", Some("# 旅行.txt"), "md").unwrap();
+        assert_eq!(filename, "旅行.md");
+
+        // 新規保存（save as new）でも同じです。
+        let filename =
+            save_note_as_new_in_directory(&directory, "- [ ] 買い物\n牛乳", None, "md").unwrap();
+        assert_eq!(filename, "買い物.md");
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

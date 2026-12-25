@@ -1,8 +1,18 @@
+/* 本文（400〜500）はMedium、semibold/boldとMarkdownの太字（600〜800）は
+   ExtraBoldを使います。ライセンスは public/MPLUS2-OFL.txt を参照してください。 */
 @font-face {
   font-family: "M PLUS 2";
   src: url("/MPLUS2-Medium.otf") format("opentype");
   font-style: normal;
-  font-weight: 400 700;
+  font-weight: 400 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "M PLUS 2";
+  src: url("/MPLUS2-ExtraBold.otf") format("opentype");
+  font-style: normal;
+  font-weight: 600 800;
   font-display: swap;
 }
 
@@ -328,4 +338,67 @@ html[data-theme="dark"] .memo-search-icon {
   background-color: color-mix(in srgb, var(--color-background-card) 82%, transparent);
   font-size: var(--font-size-sm);
   pointer-events: none;
+}
+
+/* Markdownライブ表示（.mdメモのみ）の装飾です。色はAstryxトークンに寄せます。 */
+.memo-editor .memo-md-heading {
+  font-weight: var(--font-weight-bold);
+  line-height: 1.4;
+}
+
+.memo-editor .memo-md-h1 {
+  font-size: 1.5em;
+}
+
+.memo-editor .memo-md-h2 {
+  font-size: 1.3em;
+}
+
+.memo-editor .memo-md-h3 {
+  font-size: 1.15em;
+}
+
+.memo-editor .memo-md-strong {
+  /* 本文がMediumのため、Bold（700）では差が小さいのでExtraBoldにします。 */
+  font-weight: 800;
+}
+
+.memo-editor .memo-md-code {
+  padding: 0 0.2em;
+  border-radius: var(--radius-inner);
+  background-color: var(--color-background-muted);
+  font-family: var(--font-family-code);
+  font-size: 0.92em;
+}
+
+.memo-editor .memo-md-link {
+  color: var(--color-text-accent);
+  text-decoration: underline;
+}
+
+.memo-editor .memo-md-list-mark {
+  color: var(--color-text-secondary);
+}
+
+/* カーソル時に見えるMarkdown記号は薄くして、本文と区別します。 */
+.memo-editor .memo-md-marker {
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-normal, normal);
+}
+
+.memo-editor .memo-md-task-done {
+  color: var(--color-text-secondary);
+  text-decoration: line-through;
+}
+
+.memo-editor .memo-md-checkbox {
+  margin: 0;
+  accent-color: var(--color-accent);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.note-md-badge {
+  margin-inline-start: var(--spacing-2);
+  vertical-align: middle;
 }
