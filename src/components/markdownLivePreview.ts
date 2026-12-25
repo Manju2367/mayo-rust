@@ -9,7 +9,7 @@ import {
 } from "@codemirror/view";
 import { GFM, parser } from "@lezer/markdown";
 import type { SyntaxNode } from "@lezer/common";
-import { markdownInput, type LinkHoverHandler } from "./markdownInput";
+import { isOpenableUrl, markdownInput, type LinkHoverHandler } from "./markdownInput";
 
 /**
  * ライブ表示用のMarkdownパーサです。
@@ -133,6 +133,21 @@ export function buildMarkdownDecorations(state: EditorState): {
     decorations.push(Decoration.mark({ class: className }).range(from, to));
   }
 
+  /**
+   * リンクの表示テキストを装飾します。開けるURLはdata属性にも持たせ、
+   * ホバー・クリック判定が座標やDOM位置の変換に依存しないようにします
+   * （記号が隠れたMarkdownリンクでは、位置変換がリンク外に着地して
+   * 判定が外れることがあるためです）。
+   */
+  function markLink(from: number, to: number, url: string | null) {
+    if (from >= to) return;
+    const spec =
+      url && isOpenableUrl(url)
+        ? { class: "memo-md-link", attributes: { "data-link-url": url } }
+        : { class: "memo-md-link" };
+    decorations.push(Decoration.mark(spec).range(from, to));
+  }
+
   /** カーソル時に見えるMarkdown記号を薄くし、本文と区別できるようにします。 */
   function markMarker(from: number, to: number) {
     mark(from, to, "memo-md-marker");
@@ -203,7 +218,8 @@ export function buildMarkdownDecorations(state: EditorState): {
       if (marks.length >= 2) {
         const textFrom = marks[0].to;
         const textTo = marks[1].from;
-        mark(textFrom, textTo, "memo-md-link");
+        const urlNode = node.getChild("URL");
+        markLink(textFrom, textTo, urlNode ? doc.sliceString(urlNode.from, urlNode.to) : null);
         if (selectionIntersects(node.from, node.to)) {
           markMarker(node.from, textFrom);
           markMarker(textTo, node.to);
@@ -218,7 +234,7 @@ export function buildMarkdownDecorations(state: EditorState): {
       while (end > node.from && "。、！？）」』】,.!?;:".includes(doc.sliceString(end - 1, end))) {
         end -= 1;
       }
-      mark(node.from, end, "memo-md-link");
+      markLink(node.from, end, doc.sliceString(node.from, end));
     }
   } while (cursor.next());
 

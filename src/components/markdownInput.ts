@@ -235,19 +235,21 @@ async function openExternalUrl(url: string): Promise<void> {
 
 /**
  * マウスイベントの位置にあるリンクのURLを返します。
- * Markdownリンクは記号部分が隠れて表示されるため、座標から位置への変換
- * （posAtCoords）では隠れた範囲の後ろに着地してリンク外と判定されることが
- * あります。そのため、まずイベント対象のリンク要素から位置を取り、
- * 取れない場合だけ座標変換に落とします。
+ * リンク装飾は開けるURLをdata属性に持っているため、まずイベント対象の
+ * 要素から直接読みます。Markdownリンクは記号部分が隠れて表示され、
+ * 座標やDOM位置からの変換では隠れた範囲の外に着地してリンク外と
+ * 判定されることがあるため、位置変換は最後の手段にします。
  */
 export function findLinkUrlAtEvent(view: EditorView, event: MouseEvent): string | null {
   const target = event.target;
   if (target instanceof Element) {
     const linkElement = target.closest(".memo-md-link");
     if (linkElement && view.dom.contains(linkElement)) {
+      const url = linkElement.getAttribute("data-link-url");
+      if (url && isOpenableUrl(url)) return url;
       const position = view.posAtDOM(linkElement, 0);
-      const url = findLinkUrlAt(view.state, position);
-      if (url) return url;
+      const urlAtPosition = findLinkUrlAt(view.state, position);
+      if (urlAtPosition) return urlAtPosition;
     }
   }
   const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
