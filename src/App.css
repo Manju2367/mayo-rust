@@ -407,19 +407,31 @@ html[data-theme="dark"] .memo-search-icon {
 
 .memo-editor .cm-line.memo-md-list-line,
 .memo-editor .cm-line.memo-md-continuation-line {
+  position: relative;
   padding-left: calc((var(--memo-md-indent, 0) + 1) * var(--memo-md-marker-width));
 }
 
 /*
- * 記号領域を負のmarginで左余白へ吊るし、本文と折り返し行を
- * 左余白の位置に揃えます（hanging indent）。
- * text-indentの負値とinline-blockの組み合わせは、折り返し時に
- * 先頭行が空行のように空くことがあるため使いません。
+ * 記号領域は左余白に絶対配置し、本文の流れには入れません。
+ * インラインの記号領域やwidgetBuffer（不可視のimg）が本文の前に
+ * あると、そこで改行機会が生まれ、折り返し位置のない長い単語が
+ * まるごと次の行へ送られて先頭行が空いてしまいます。
+ * 絶対配置なら本文だけが流れ、折り返し行も左余白の位置に揃います。
  */
+.memo-editor .memo-md-list-line .cm-widgetBuffer {
+  position: absolute;
+}
+
+/* 空のリスト項目でも行の高さが潰れないようにします。 */
+.memo-editor .cm-line.memo-md-list-line {
+  min-height: calc(1em * var(--text-body-leading, 1.4));
+}
+
 .memo-editor .memo-md-marker-slot {
   display: inline-block;
+  position: absolute;
+  left: calc(var(--memo-md-indent, 0) * var(--memo-md-marker-width));
   min-width: var(--memo-md-marker-width);
-  margin-left: calc(-1 * var(--memo-md-marker-width));
   vertical-align: top;
 }
 

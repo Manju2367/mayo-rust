@@ -30,7 +30,8 @@ interface ListLine {
   content: string;
 }
 
-const listLinePattern = /^([ \t]*)(?:(-)([ \t]+)(\[(?: |x|X)\][ \t]+)?|(\d+)([.)])([ \t]+))(.*)$/;
+// チェックボックスは - [ ] / - [x] のほか、中に空白のない - [] も受け付けます。
+const listLinePattern = /^([ \t]*)(?:(-)([ \t]+)(\[(?: |x|X)?\][ \t]+)?|(\d+)([.)])([ \t]+))(.*)$/;
 
 /** 行テキストがリスト項目なら分解し、そうでなければnullを返します。 */
 export function parseListLine(text: string): ListLine | null {

@@ -67,6 +67,8 @@ describe("continueList（Enterでリスト継続）", () => {
 
   it("チェックボックスは未チェックで継続する", () => {
     expect(run(continueList, "- [x] 済んだ", 9).doc).toBe("- [x] 済んだ\n- [ ] ");
+    // 中に空白のない - [] 形式もチェックボックスとして継続します。
+    expect(run(continueList, "- [] 項目", 7).doc).toBe("- [] 項目\n- [ ] ");
   });
 
   it("インデントを維持する", () => {
@@ -118,6 +120,7 @@ describe("insertListContinuation（Shift+Enterで続き行）", () => {
     expect(run(insertListContinuation, "1. 項目", 5).doc).toBe("1. 項目\n   ");
     expect(run(insertListContinuation, "10. 項目", 6).doc).toBe("10. 項目\n    ");
     expect(run(insertListContinuation, "- [ ] 項目", 8).doc).toBe("- [ ] 項目\n      ");
+    expect(run(insertListContinuation, "- [] 項目", 7).doc).toBe("- [] 項目\n     ");
   });
 
   it("入れ子の項目ではインデント込みで揃える", () => {
@@ -159,6 +162,7 @@ describe("removeListMarker（Backspaceでリスト解除）", () => {
   it("番号リストとチェックボックスも解除し、インデントは残す", () => {
     expect(run(removeListMarker, "    3. 項目", 7).doc).toBe("    項目");
     expect(run(removeListMarker, "- [x] 済み", 6).doc).toBe("済み");
+    expect(run(removeListMarker, "- [] 済み", 5).doc).toBe("済み");
   });
 
   it("本文先頭でなければ通常の削除に任せる", () => {

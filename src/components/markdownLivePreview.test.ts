@@ -198,21 +198,59 @@ describe("markdownLivePreviewの装飾", () => {
       const slot = collected.find((d) => d.className?.includes("memo-md-marker-slot"));
       return slot && doc.slice(slot.from, slot.to);
     };
-    // 入力途中の状態では記号スロットを使いません。
-    expect(slotText("-")).toBeUndefined();
-    expect(slotText("- [")).toBeUndefined();
+    const widgetText = (doc: string, cursor: number = doc.length) => {
+      const { collected } = decorationsAt(doc, cursor);
+      return collected.filter((d) => d.hasWidget).map((d) => doc.slice(d.from, d.to));
+    };
+    // 入力途中の全状態では記号スロットを使いません。
+    for (const typing of ["-", "- [", "- []", "- [ ", "- [ ]", "- [x]"]) {
+      expect(slotText(typing)).toBeUndefined();
+      expect(widgetText(typing)).toEqual([]);
+    }
     const typing = decorationsAt("- [", 3).collected.find((d) =>
       d.className?.includes("memo-md-marker-typing"),
     );
     expect(typing && "- [".slice(typing.from, typing.to)).toBe("-");
-    expect(slotText("- [ ")).toBeUndefined();
-    expect(slotText("- [ ]")).toBeUndefined();
-    // 空の箇条書きと、完成したチェックボックスは固定幅領域に入ります。
-    expect(slotText("- ")).toBe("- ");
-    expect(slotText("- [ ] ")).toBe("- [ ] ");
+    // 完成した空のチェックボックスは、生記号の部品になります
+    // （カーソルを本文開始位置に置くためです）。
+    expect(widgetText("- [ ] ")).toEqual(["- [ ] "]);
+    expect(widgetText("- [] ")).toEqual(["- [] "]);
     // 番号リストの入力途中も同様に確認します。
     expect(slotText("1.")).toBeUndefined();
-    expect(slotText("1. ")).toBe("1. ");
+    expect(widgetText("1. ")).toEqual(["1. "]);
+  });
+
+  it("- [] 形式もチェックボックスとして表示される", () => {
+    const doc = "- [] 未完\n本文";
+    const { collected } = decorationsAt(doc, doc.length);
+    const widgets = collected.filter((d) => d.hasWidget);
+    expect(widgets.map((d) => doc.slice(d.from, d.to))).toEqual(["- [] "]);
+    // カーソル行では生記号が固定幅領域に入ります。
+    const active = decorationsAt(doc, 5).collected;
+    const slot = active.find((d) => d.className?.includes("memo-md-marker-slot"));
+    expect(slot && doc.slice(slot.from, slot.to)).toBe("- [] ");
+  });
+
+  it("Enterで継続した直後の空項目は生記号の部品になり、カーソルが本文位置に来る", () => {
+    const widgetText = (doc: string) => {
+      const { collected, atomic } = decorationsAt(doc, doc.length);
+      return {
+        widgets: collected.filter((d) => d.hasWidget).map((d) => doc.slice(d.from, d.to)),
+        atomic: atomic.map((r) => doc.slice(r.from, r.to)),
+      };
+    };
+    // 箇条書き・番号・チェックボックス・入れ子のすべてで、
+    // 空項目の記号範囲が部品として置き換わり、矢印キーで飛ばせます。
+    expect(widgetText("- 項目\n- ").widgets).toContain("- ");
+    expect(widgetText("1. 項目\n2. ").widgets).toEqual(["2. "]);
+    expect(widgetText("- [ ] 項目\n- [ ] ").widgets).toContain("- [ ] ");
+    expect(widgetText("- 親\n    - ").widgets).toContain("- ");
+    expect(widgetText("- 項目\n- ").atomic).toContain("- ");
+    // 入力を始めると通常の生記号表示に戻ります。
+    const typed = decorationsAt("- 項目\n- あ", 8).collected;
+    expect(typed.filter((d) => d.hasWidget)).toHaveLength(1);
+    const slot = typed.find((d) => d.className?.includes("memo-md-marker-slot"));
+    expect(slot && "- 項目\n- あ".slice(slot.from, slot.to)).toBe("- ");
   });
 
   it("空行を挟んだ字下げ行や、リストでない字下げは続き行にしない", () => {
