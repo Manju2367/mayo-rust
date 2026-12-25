@@ -9,7 +9,13 @@ import {
 } from "@codemirror/view";
 import { GFM, parser } from "@lezer/markdown";
 import type { SyntaxNode } from "@lezer/common";
-import { isOpenableUrl, markdownInput, type LinkHoverHandler } from "./markdownInput";
+import {
+  LIST_INDENT_SPACES,
+  isOpenableUrl,
+  markdownInput,
+  parseListLine,
+  type LinkHoverHandler,
+} from "./markdownInput";
 
 /**
  * ライブ表示用のMarkdownパーサです。
@@ -24,11 +30,15 @@ const markdownLanguage = new Language(
   "markdown",
 );
 
-/** 箇条書きの「-」の代わりに表示する記号です。 */
+/**
+ * 箇条書きの「-」の代わりに表示する記号です。
+ * フォントが等幅でないため、記号は固定幅の領域（スロット）に入れ、
+ * 本文の開始位置がスペース幅に左右されないようにします。
+ */
 class BulletWidget extends WidgetType {
   toDOM(): HTMLElement {
     const span = document.createElement("span");
-    span.className = "memo-md-bullet";
+    span.className = "memo-md-marker-slot memo-md-bullet";
     span.textContent = "•";
     return span;
   }
@@ -53,6 +63,8 @@ class CheckboxWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
+    const slot = document.createElement("span");
+    slot.className = "memo-md-marker-slot";
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.className = "memo-md-checkbox";
@@ -71,7 +83,8 @@ class CheckboxWidget extends WidgetType {
         },
       });
     });
-    return checkbox;
+    slot.appendChild(checkbox);
+    return slot;
   }
 
   eq(other: WidgetType): boolean {
@@ -151,6 +164,37 @@ export function buildMarkdownDecorations(state: EditorState): {
   /** カーソル時に見えるMarkdown記号を薄くし、本文と区別できるようにします。 */
   function markMarker(from: number, to: number) {
     mark(from, to, "memo-md-marker");
+  }
+
+  /**
+   * 行頭記号（後続の空白込み）を固定幅の領域に収めます。
+   * カーソル行で生記号が見えても、記号が領域より長い場合を除いて
+   * 本文の開始位置が跳ねません。
+   */
+  function markMarkerSlot(from: number, to: number) {
+    mark(from, to, "memo-md-marker memo-md-marker-slot");
+  }
+
+  /** 行頭インデントを表示上の入れ子段数に直します（タブは1段）。 */
+  function indentLevel(indent: string): number {
+    let width = 0;
+    for (const char of indent) width += char === "\t" ? LIST_INDENT_SPACES : 1;
+    return Math.round(width / LIST_INDENT_SPACES);
+  }
+
+  /**
+   * リスト行・続き行に、入れ子段数に応じた左余白を付けます。
+   * 余白は固定幅の記号領域の倍数で、行頭スペースの幅には頼りません。
+   * リスト行は折り返し行も本文位置に揃うよう、CSS側で
+   * 1行目だけ記号領域分を左へ寄せます（hanging indent）。
+   */
+  function decorateListLine(lineFrom: number, level: number, continuation: boolean) {
+    decorations.push(
+      Decoration.line({
+        class: continuation ? "memo-md-continuation-line" : "memo-md-list-line",
+        attributes: { style: `--memo-md-indent: ${level}` },
+      }).range(lineFrom),
+    );
   }
 
   const cursor = syntaxTree(state).cursor();
@@ -238,6 +282,8 @@ export function buildMarkdownDecorations(state: EditorState): {
     }
   } while (cursor.next());
 
+  decorateContinuationLines();
+
   return {
     decorations: Decoration.set(decorations, true),
     atomicRanges: Decoration.set(atomic, true),
@@ -250,11 +296,21 @@ export function buildMarkdownDecorations(state: EditorState): {
     const markerText = doc.sliceString(listMark.from, listMark.to);
     const task = item.getChild("Task");
     const taskMarker = task?.getChild("TaskMarker");
+    const line = doc.lineAt(listMark.from);
+    const parsed = parseListLine(line.text);
+    // 入力補助と同じ分解ができた行だけ、固定幅表示の対象にします。
+    // 記号の後続空白までを固定幅領域に含め、行頭インデントは
+    // 表示上隠して、入れ子段数に応じた左余白に置き換えます。
+    const fixedWidth = parsed !== null && line.from + parsed.indent.length === listMark.from;
+    const markerEnd = fixedWidth ? line.from + parsed.markerLength : listMark.to;
+    if (fixedWidth) {
+      decorateListLine(line.from, indentLevel(parsed.indent), false);
+      hide(line.from, line.from + parsed.indent.length);
+    }
 
     if (task && taskMarker) {
       const checked = /\[x\]/i.test(doc.sliceString(taskMarker.from, taskMarker.to));
       if (checked) {
-        const line = doc.lineAt(taskMarker.to);
         let textFrom = taskMarker.to;
         while (textFrom < line.to && doc.sliceString(textFrom, textFrom + 1) === " ") {
           textFrom += 1;
@@ -262,25 +318,79 @@ export function buildMarkdownDecorations(state: EditorState): {
         mark(textFrom, line.to, "memo-md-task-done");
       }
       if (isActiveLine(item.from)) {
-        markMarker(listMark.from, taskMarker.to);
+        if (fixedWidth) markMarkerSlot(listMark.from, markerEnd);
+        else markMarker(listMark.from, taskMarker.to);
       } else {
         const widget = Decoration.replace({
           widget: new CheckboxWidget(checked, taskMarker.from + 1),
         });
-        decorations.push(widget.range(listMark.from, taskMarker.to));
-        atomic.push(widget.range(listMark.from, taskMarker.to));
+        const widgetEnd = fixedWidth ? markerEnd : taskMarker.to;
+        decorations.push(widget.range(listMark.from, widgetEnd));
+        atomic.push(widget.range(listMark.from, widgetEnd));
       }
       return;
     }
 
     if (item.parent?.name === "OrderedList") {
-      mark(listMark.from, listMark.to, "memo-md-list-mark memo-md-marker");
+      if (fixedWidth) mark(listMark.from, markerEnd, "memo-md-list-mark memo-md-marker-slot");
+      else mark(listMark.from, listMark.to, "memo-md-list-mark memo-md-marker");
     } else if (markerText === "-" && isActiveLine(item.from)) {
-      markMarker(listMark.from, listMark.to);
+      if (fixedWidth) markMarkerSlot(listMark.from, markerEnd);
+      else markMarker(listMark.from, listMark.to);
     } else if (markerText === "-") {
       const widget = Decoration.replace({ widget: new BulletWidget() });
-      decorations.push(widget.range(listMark.from, listMark.to));
-      atomic.push(widget.range(listMark.from, listMark.to));
+      decorations.push(widget.range(listMark.from, markerEnd));
+      atomic.push(widget.range(listMark.from, markerEnd));
+    }
+  }
+
+  /**
+   * Shift+Enterの続き行を装飾します。
+   * 続き行は、直前のリスト項目（入れ子を挟む場合は親項目）の
+   * 本文開始位置とインデントが一致する行として判定し、
+   * 行頭スペースを隠して記号領域と同じ余白で本文位置に揃えます。
+   * 空行を挟んだ行は続き行にしません。
+   */
+  function decorateContinuationLines() {
+    interface ListContext {
+      indentLength: number;
+      /** 本文開始位置（インデント＋記号幅）です。 */
+      contentIndent: number;
+      level: number;
+    }
+    const stack: ListContext[] = [];
+    for (let number = 1; number <= doc.lines; number += 1) {
+      const line = doc.line(number);
+      if (line.text.trim() === "") {
+        stack.length = 0;
+        continue;
+      }
+      const parsed = parseListLine(line.text);
+      if (parsed) {
+        while (stack.length > 0 && stack[stack.length - 1].indentLength >= parsed.indent.length) {
+          stack.pop();
+        }
+        stack.push({
+          indentLength: parsed.indent.length,
+          contentIndent: parsed.markerLength,
+          level: indentLevel(parsed.indent),
+        });
+        continue;
+      }
+      const indent = /^[ \t]+/.exec(line.text)?.[0] ?? "";
+      const contextIndex =
+        indent.length === 0
+          ? -1
+          : stack.map((context) => context.contentIndent).lastIndexOf(indent.length);
+      if (contextIndex === -1) {
+        stack.length = 0;
+        continue;
+      }
+      const context = stack[contextIndex];
+      // 続き行より深い項目の文脈は終わったものとして捨てます。
+      stack.length = contextIndex + 1;
+      decorateListLine(line.from, context.level, true);
+      hide(line.from, line.from + indent.length);
     }
   }
 }

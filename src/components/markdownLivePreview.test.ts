@@ -7,6 +7,7 @@ interface CollectedDecoration {
   from: number;
   to: number;
   className: string | undefined;
+  style: string | undefined;
   hasWidget: boolean;
 }
 
@@ -26,6 +27,7 @@ function decorationsAt(doc: string, cursor: number) {
       from: iterator.from,
       to: iterator.to,
       className: iterator.value.spec.class as string | undefined,
+      style: (iterator.value.spec.attributes as { style?: string } | undefined)?.style,
       hasWidget: iterator.value.spec.widget !== undefined,
     });
     iterator.next();
@@ -80,7 +82,8 @@ describe("markdownLivePreviewの装飾", () => {
     const doc = "- 項目\n- [ ] 未完\n- [x] 完了\n本文";
     const { collected } = decorationsAt(doc, doc.length);
     const widgets = collected.filter((d) => d.hasWidget);
-    expect(widgets.map((d) => doc.slice(d.from, d.to))).toEqual(["-", "- [ ]", "- [x]"]);
+    // 後続の空白まで固定幅の記号領域に含めます。
+    expect(widgets.map((d) => doc.slice(d.from, d.to))).toEqual(["- ", "- [ ] ", "- [x] "]);
     // チェック済みの本文には打ち消し用クラスが付きます。
     const done = collected.find((d) => d.className === "memo-md-task-done");
     expect(done && doc.slice(done.from, done.to)).toBe("完了");
@@ -97,7 +100,9 @@ describe("markdownLivePreviewの装飾", () => {
     const { collected } = decorationsAt(doc, doc.length);
     expect(collected.some((d) => d.hasWidget)).toBe(false);
     const marker = collected.find((d) => d.className?.includes("memo-md-list-mark"));
-    expect(marker && doc.slice(marker.from, marker.to)).toBe("1.");
+    // 後続の空白まで固定幅の記号領域に含めます。
+    expect(marker && doc.slice(marker.from, marker.to)).toBe("1. ");
+    expect(marker?.className).toContain("memo-md-marker-slot");
   });
 
   it("裸URLはリンクになり、文末の句読点は含まない", () => {
@@ -119,7 +124,7 @@ describe("markdownLivePreviewの装飾", () => {
     const doc = "# 見出し **太字**と[文字](https://example.com)\n- [ ] 未完";
     const markersAt = (cursor: number) =>
       decorationsAt(doc, cursor)
-        .collected.filter((d) => d.className === "memo-md-marker")
+        .collected.filter((d) => d.className?.split(" ").includes("memo-md-marker"))
         .map((d) => doc.slice(d.from, d.to));
 
     expect(markersAt(3)).toContain("#");
@@ -127,7 +132,52 @@ describe("markdownLivePreviewの装飾", () => {
     expect(markersAt(doc.indexOf("文字") + 1)).toEqual(
       expect.arrayContaining(["[", "](https://example.com)"]),
     );
-    expect(markersAt(doc.length)).toContain("- [ ]");
+    expect(markersAt(doc.length)).toContain("- [ ] ");
+  });
+
+  it("リスト行には入れ子段数に応じた行装飾が付き、行頭スペースは隠れる", () => {
+    const doc = "- 親\n    - 子\n        - 孫\n本文";
+    const { collected } = decorationsAt(doc, doc.length);
+    const listLines = collected.filter((d) => d.className === "memo-md-list-line");
+    expect(listLines.map((d) => d.style)).toEqual([
+      "--memo-md-indent: 0",
+      "--memo-md-indent: 1",
+      "--memo-md-indent: 2",
+    ]);
+    expect(hiddenRanges(doc, doc.length)).toEqual(expect.arrayContaining(["    ", "        "]));
+  });
+
+  it("カーソル行の生記号も固定幅の記号領域に入る", () => {
+    const doc = "- 項目\n本文";
+    const { collected } = decorationsAt(doc, 2);
+    const slot = collected.find((d) => d.className?.includes("memo-md-marker-slot"));
+    expect(slot && doc.slice(slot.from, slot.to)).toBe("- ");
+  });
+
+  it("続き行は行頭スペースが隠れ、親項目の段数で装飾される", () => {
+    const doc = "1. 項目\n   続きの行\n   もう一行\n本文";
+    const { collected } = decorationsAt(doc, doc.length);
+    const continuations = collected.filter((d) => d.className === "memo-md-continuation-line");
+    expect(continuations).toHaveLength(2);
+    expect(continuations.map((d) => d.style)).toEqual([
+      "--memo-md-indent: 0",
+      "--memo-md-indent: 0",
+    ]);
+    expect(hiddenRanges(doc, doc.length)).toContain("   ");
+  });
+
+  it("入れ子を挟んだ親項目の続き行も判定できる", () => {
+    const doc = "- 親\n    - 子\n  親の続き\n本文";
+    const { collected } = decorationsAt(doc, doc.length);
+    const continuations = collected.filter((d) => d.className === "memo-md-continuation-line");
+    expect(continuations).toHaveLength(1);
+    expect(doc.slice(continuations[0].from, continuations[0].from + 2)).toBe("  ");
+  });
+
+  it("空行を挟んだ字下げ行や、リストでない字下げは続き行にしない", () => {
+    const doc = "- 項目\n\n  空行の後\n    ただの字下げ\n本文";
+    const { collected } = decorationsAt(doc, doc.length);
+    expect(collected.some((d) => d.className === "memo-md-continuation-line")).toBe(false);
   });
 
   it("隠れた記号はatomicRangesに入る", () => {

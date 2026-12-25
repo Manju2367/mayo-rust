@@ -6,9 +6,13 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 
 /**
  * .mdメモの入力補助です。Ctrl+Bの太字トグル、リストの自動継続、
- * Tab / Shift+Tabのインデント、Ctrl+クリックでリンクを開く挙動をまとめます。
+ * Shift+Enterの続き行、Backspaceでのリスト解除、Tab / Shift+Tabの
+ * インデント、Ctrl+クリックでリンクを開く挙動をまとめます。
  * ライブ表示と一緒に有効化するため、.txtメモの挙動には影響しません。
  */
+
+/** インデント1段分のスペース数です。 */
+export const LIST_INDENT_SPACES = 4;
 
 /** リスト行の行頭記号を分解したものです。 */
 interface ListLine {
@@ -77,7 +81,9 @@ export const continueList: Command = (view) => {
   if (list.content.trim() === "") {
     // 空の項目です。インデントを1段戻すか、記号を消して終了します。
     if (list.indent.length > 0) {
-      const dedent = list.indent.endsWith("\t") ? 1 : Math.min(2, list.indent.length);
+      const dedent = list.indent.endsWith("\t")
+        ? 1
+        : Math.min(LIST_INDENT_SPACES, list.indent.length);
       view.dispatch({
         changes: { from: line.from, to: line.from + dedent },
         selection: { anchor: range.from - dedent },
@@ -97,6 +103,79 @@ export const continueList: Command = (view) => {
   view.dispatch({
     changes: { from: range.from, insert },
     selection: { anchor: range.from + insert.length },
+    scrollIntoView: true,
+  });
+  return true;
+};
+
+/**
+ * 続き行の行頭に入れるスペースを返します。
+ * リスト項目の行では本文開始位置（インデント＋記号幅）に合わせ、
+ * 既に続き行にいる場合はそのインデントを引き継ぎます。
+ * 続き行かどうかは、上の行をたどって本文開始位置が一致する
+ * リスト項目があるかで判定します。対象でなければnullです。
+ */
+function continuationIndent(state: EditorState, lineNumber: number): string | null {
+  const line = state.doc.line(lineNumber);
+  const list = parseListLine(line.text);
+  if (list) return " ".repeat(list.markerLength);
+
+  const indent = /^[ \t]+/.exec(line.text)?.[0] ?? "";
+  if (indent.length === 0) return null;
+  for (let number = lineNumber - 1; number >= 1; number -= 1) {
+    const above = state.doc.line(number);
+    if (above.text.trim() === "") return null;
+    const aboveList = parseListLine(above.text);
+    if (aboveList) {
+      if (aboveList.markerLength === indent.length) return " ".repeat(indent.length);
+      // 入れ子の項目を挟んで親項目の続き行になる場合があるため、探し続けます。
+      continue;
+    }
+    const aboveIndent = /^[ \t]+/.exec(above.text)?.[0] ?? "";
+    if (aboveIndent.length === 0) return null;
+  }
+  return null;
+}
+
+/**
+ * Shift+Enterで改行します。リスト項目内では続き行として
+ * 本文開始位置に揃えたスペースを入れ、それ以外では通常の改行です。
+ */
+export const insertListContinuation: Command = (view) => {
+  const { state } = view;
+  const range = state.selection.main;
+  const line = state.doc.lineAt(range.from);
+  const list = parseListLine(line.text);
+  const indent =
+    range.empty && (!list || range.from >= line.from + list.markerLength)
+      ? continuationIndent(state, line.number)
+      : null;
+  const insert = indent === null ? "\n" : `\n${indent}`;
+  view.dispatch({
+    changes: { from: range.from, to: range.to, insert },
+    selection: { anchor: range.from + insert.length },
+    scrollIntoView: true,
+  });
+  return true;
+};
+
+/**
+ * Backspaceでリストを解除します。カーソルが本文の先頭にあるとき、
+ * 空項目でも本文があっても、記号だけを消して通常行にします。
+ * インデントは残します。選択範囲がある・対象外の場合は
+ * falseを返して通常の削除に任せます。
+ */
+export const removeListMarker: Command = (view) => {
+  const { state } = view;
+  const range = state.selection.main;
+  if (!range.empty) return false;
+  const line = state.doc.lineAt(range.from);
+  const list = parseListLine(line.text);
+  if (!list) return false;
+  if (range.from !== line.from + list.markerLength) return false;
+  view.dispatch({
+    changes: { from: line.from + list.indent.length, to: range.from },
+    selection: { anchor: line.from + list.indent.length },
     scrollIntoView: true,
   });
   return true;
@@ -367,12 +446,14 @@ function linkMouseHandler(onHoverLink?: LinkHoverHandler): Extension {
 /** 入力補助の拡張一式です。ライブ表示と一緒に有効化します。 */
 export function markdownInput(onHoverLink?: LinkHoverHandler): Extension {
   return [
-    // インデントの単位は半角スペース2つです（リストの入れ子に合わせます）。
-    indentUnit.of("  "),
+    // インデントの単位は半角スペース4つです（リストの入れ子に合わせます）。
+    indentUnit.of(" ".repeat(LIST_INDENT_SPACES)),
     Prec.highest(
       keymap.of([
         { key: "Mod-b", run: toggleBold, preventDefault: true },
         { key: "Enter", run: continueList },
+        { key: "Shift-Enter", run: insertListContinuation },
+        { key: "Backspace", run: removeListMarker },
         { key: "Tab", run: indentList },
         { key: "Shift-Tab", run: outdentList },
       ]),

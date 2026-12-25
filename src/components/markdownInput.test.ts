@@ -5,9 +5,11 @@ import {
   continueList,
   findLinkUrlAt,
   indentList,
+  insertListContinuation,
   isOpenableUrl,
   outdentList,
   parseListLine,
+  removeListMarker,
   toggleBold,
 } from "./markdownInput";
 import { markdownLivePreview } from "./markdownLivePreview";
@@ -68,7 +70,7 @@ describe("continueList（Enterでリスト継続）", () => {
   });
 
   it("インデントを維持する", () => {
-    expect(run(continueList, "  - 子項目", 7).doc).toBe("  - 子項目\n  - ");
+    expect(run(continueList, "    - 子項目", 9).doc).toBe("    - 子項目\n    - ");
   });
 
   it("空の項目でEnterすると記号を消してリストを終了する", () => {
@@ -77,10 +79,12 @@ describe("continueList（Enterでリスト継続）", () => {
     expect(result.anchor).toBe(5);
   });
 
-  it("インデントのある空項目では1段戻す", () => {
-    const result = run(continueList, "    - ", 6);
-    expect(result.doc).toBe("  - ");
-    expect(result.anchor).toBe(4);
+  it("インデントのある空項目では1段（4スペース）戻す", () => {
+    const result = run(continueList, "        - ", 10);
+    expect(result.doc).toBe("    - ");
+    expect(result.anchor).toBe(6);
+    // 1段だけの空項目では最上位の項目に戻ります。
+    expect(run(continueList, "    - ", 6).doc).toBe("- ");
   });
 
   it("リスト行でなければ通常の改行に任せる", () => {
@@ -90,19 +94,79 @@ describe("continueList（Enterでリスト継続）", () => {
 });
 
 describe("indentList / outdentList（Tab / Shift+Tab）", () => {
-  it("リスト行をインデントする", () => {
-    expect(run(indentList, "- 項目", 4).doc).toBe("  - 項目");
-    expect(run(outdentList, "  - 項目", 6).doc).toBe("- 項目");
+  it("リスト行を4スペース単位でインデントする", () => {
+    expect(run(indentList, "- 項目", 4).doc).toBe("    - 項目");
+    expect(run(outdentList, "    - 項目", 8).doc).toBe("- 項目");
   });
 
   it("複数行選択をまとめてインデントする", () => {
     const doc = "- 一つ\n- 二つ";
-    expect(run(indentList, doc, 0, doc.length).doc).toBe("  - 一つ\n  - 二つ");
+    expect(run(indentList, doc, 0, doc.length).doc).toBe("    - 一つ\n    - 二つ");
+    const indented = "    - 一つ\n    - 二つ";
+    expect(run(outdentList, indented, 0, indented.length).doc).toBe(doc);
   });
 
   it("リスト以外の行では従来挙動に任せる", () => {
     expect(run(indentList, "本文", 2).handled).toBe(false);
     expect(run(outdentList, "本文", 2).handled).toBe(false);
+  });
+});
+
+describe("insertListContinuation（Shift+Enterで続き行）", () => {
+  it("記号の種類ごとに本文開始位置へ揃えたスペースを入れる", () => {
+    expect(run(insertListContinuation, "- 項目", 4).doc).toBe("- 項目\n  ");
+    expect(run(insertListContinuation, "1. 項目", 5).doc).toBe("1. 項目\n   ");
+    expect(run(insertListContinuation, "10. 項目", 6).doc).toBe("10. 項目\n    ");
+    expect(run(insertListContinuation, "- [ ] 項目", 8).doc).toBe("- [ ] 項目\n      ");
+  });
+
+  it("入れ子の項目ではインデント込みで揃える", () => {
+    const doc = "    - 子項目";
+    const result = run(insertListContinuation, doc, doc.length);
+    expect(result.doc).toBe("    - 子項目\n      ");
+    expect(result.anchor).toBe(result.doc.length);
+  });
+
+  it("続き行からもう一度Shift+Enterしても同じインデントを引き継ぐ", () => {
+    const doc = "1. 項目\n   続き";
+    expect(run(insertListContinuation, doc, doc.length).doc).toBe("1. 項目\n   続き\n   ");
+  });
+
+  it("本文の途中で押すと、残りを続き行へ送る", () => {
+    expect(run(insertListContinuation, "- 前半後半", 4).doc).toBe("- 前半\n  後半");
+  });
+
+  it("リスト以外では通常の改行だけを入れる", () => {
+    expect(run(insertListContinuation, "本文", 2).doc).toBe("本文\n");
+    expect(run(insertListContinuation, "    ただの字下げ", 10).doc).toBe("    ただの字下げ\n");
+  });
+});
+
+describe("removeListMarker（Backspaceでリスト解除）", () => {
+  it("空項目で記号だけ消して通常行にする", () => {
+    const result = run(removeListMarker, "- 項目\n- ", 7);
+    expect(result.handled).toBe(true);
+    expect(result.doc).toBe("- 項目\n");
+    expect(result.anchor).toBe(5);
+  });
+
+  it("本文があっても本文先頭なら解除する", () => {
+    const result = run(removeListMarker, "- 項目", 2);
+    expect(result.doc).toBe("項目");
+    expect(result.anchor).toBe(0);
+  });
+
+  it("番号リストとチェックボックスも解除し、インデントは残す", () => {
+    expect(run(removeListMarker, "    3. 項目", 7).doc).toBe("    項目");
+    expect(run(removeListMarker, "- [x] 済み", 6).doc).toBe("済み");
+  });
+
+  it("本文先頭でなければ通常の削除に任せる", () => {
+    expect(run(removeListMarker, "- 項目", 4).handled).toBe(false);
+    expect(run(removeListMarker, "- 項目", 0).handled).toBe(false);
+    expect(run(removeListMarker, "本文", 0).handled).toBe(false);
+    // 選択範囲があるときも通常の削除です。
+    expect(run(removeListMarker, "- 項目", 2, 4).handled).toBe(false);
   });
 });
 

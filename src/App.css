@@ -396,6 +396,32 @@ html[data-theme="dark"] .memo-search-icon {
   cursor: pointer;
 }
 
+/*
+ * リストの固定幅表示です。フォントが等幅でないため、本文の開始位置は
+ * スペース幅ではなく固定幅の記号領域と左余白で決めます。
+ * 入れ子1段は記号領域1つ分で、子項目の記号が親の本文位置に揃います。
+ */
+.memo-editor .cm-content {
+  --memo-md-marker-width: 1.75em;
+}
+
+.memo-editor .cm-line.memo-md-list-line,
+.memo-editor .cm-line.memo-md-continuation-line {
+  padding-left: calc((var(--memo-md-indent, 0) + 1) * var(--memo-md-marker-width));
+}
+
+/* 1行目だけ記号領域分を左へ寄せ、折り返し行は本文位置に揃えます。 */
+.memo-editor .cm-line.memo-md-list-line {
+  text-indent: calc(-1 * var(--memo-md-marker-width));
+}
+
+.memo-editor .memo-md-marker-slot {
+  display: inline-block;
+  min-width: var(--memo-md-marker-width);
+  text-indent: 0;
+  vertical-align: top;
+}
+
 .memo-editor .memo-md-list-mark {
   color: var(--color-text-secondary);
 }
