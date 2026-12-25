@@ -435,7 +435,11 @@ export function buildMarkdownDecorations(state: EditorState): {
         // Shift+Enter直後の空の続き行（スペースだけの行）も続き行として
         // 装飾します。空行として扱うと、入力を始めるまで行頭スペースが
         // そのまま表示されて本文位置がずれます。
-        const indent = /^ +$/.test(line.text) ? line.text : "";
+        // 続き行スペースの後ろにTabを打った行も同じです。装飾を外すと
+        // 左余白が消えた分とタブ幅が相殺し、カーソルがほとんど
+        // 進まない（記号が長い項目では跳ねる）ように見えます。
+        // 隠すのは続き行スペースだけで、タブはそのまま表示します。
+        const indent = /^( +)[\t ]*$/.exec(line.text)?.[1] ?? "";
         const contextIndex =
           indent.length === 0
             ? -1

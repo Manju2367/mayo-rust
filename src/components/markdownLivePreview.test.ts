@@ -273,6 +273,27 @@ describe("markdownLivePreviewの装飾", () => {
     expect(collected.some((d) => d.className === "memo-md-continuation-line")).toBe(false);
   });
 
+  it("空の続き行にTabを打っても続き行の装飾が残り、タブは隠れない", () => {
+    // Shift+Enter直後の空の続き行でTabを打つと、続き行スペースの
+    // 後ろにタブが付きます。装飾が外れると左余白が消えた分と
+    // タブ幅が相殺し、入力できていないように見えます。
+    for (const [doc, indent] of [
+      ["- 項目\n  \t", "  "],
+      ["- 項目\n  \t\t", "  "],
+      ["1. 項目\n   \t", "   "],
+      ["- [ ] 項目\n      \t", "      "],
+      ["- 親\n    - 子\n      \t", "      "],
+      // 文字のある続き行の行頭・行末のタブも隠れません。
+      ["- 項目\n  \t続き", "  "],
+      ["- 項目\n  続き\t", "  "],
+    ] as const) {
+      const { collected } = decorationsAt(doc, doc.length);
+      expect(collected.some((d) => d.className === "memo-md-continuation-line")).toBe(true);
+      expect(hiddenRanges(doc, doc.length)).toContain(indent);
+      expect(hiddenRanges(doc, doc.length).some((range) => range.includes("\t"))).toBe(false);
+    }
+  });
+
   it("空行を挟んだ字下げ行や、リストでない字下げは続き行にしない", () => {
     const doc = "- 項目\n\n  空行の後\n    ただの字下げ\n本文";
     const { collected } = decorationsAt(doc, doc.length);
