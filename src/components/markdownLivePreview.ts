@@ -9,7 +9,7 @@ import {
 } from "@codemirror/view";
 import { GFM, parser } from "@lezer/markdown";
 import type { SyntaxNode } from "@lezer/common";
-import { markdownInput } from "./markdownInput";
+import { markdownInput, type LinkHoverHandler } from "./markdownInput";
 
 /**
  * ライブ表示用のMarkdownパーサです。
@@ -304,10 +304,10 @@ const markdownLivePreviewPlugin = ViewPlugin.fromClass(
 );
 
 /** ライブ表示の拡張一式です。.mdメモのときだけ有効にします。 */
-export function markdownLivePreview(): Extension {
+export function markdownLivePreview(onHoverLink?: LinkHoverHandler): Extension {
   return [
     markdownLanguage,
-    markdownInput(),
+    markdownInput(onHoverLink),
     markdownLivePreviewPlugin,
     EditorView.atomicRanges.of(
       (view) => view.plugin(markdownLivePreviewPlugin)?.atomicRanges ?? Decoration.none,

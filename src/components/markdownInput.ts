@@ -1,6 +1,6 @@
 import { EditorSelection, Prec, type EditorState, type Extension } from "@codemirror/state";
 import { ensureSyntaxTree, indentUnit } from "@codemirror/language";
-import { EditorView, keymap, type Command } from "@codemirror/view";
+import { EditorView, ViewPlugin, keymap, type Command } from "@codemirror/view";
 import { indentLess, indentMore } from "@codemirror/commands";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -234,24 +234,136 @@ async function openExternalUrl(url: string): Promise<void> {
 }
 
 /**
- * Ctrl+クリック（macOSではCmd+クリック）でリンクを開きます。
- * 通常クリックはカーソル移動のままにします。
+ * マウスイベントの位置にあるリンクのURLを返します。
+ * Markdownリンクは記号部分が隠れて表示されるため、座標から位置への変換
+ * （posAtCoords）では隠れた範囲の後ろに着地してリンク外と判定されることが
+ * あります。そのため、まずイベント対象のリンク要素から位置を取り、
+ * 取れない場合だけ座標変換に落とします。
  */
-const linkClickHandler = EditorView.domEventHandlers({
-  mousedown(event, view) {
-    if (!(event.ctrlKey || event.metaKey) || event.button !== 0) return false;
-    const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
-    if (position === null) return false;
-    const url = findLinkUrlAt(view.state, position);
-    if (!url) return false;
-    event.preventDefault();
-    void openExternalUrl(url);
-    return true;
-  },
-});
+export function findLinkUrlAtEvent(view: EditorView, event: MouseEvent): string | null {
+  const target = event.target;
+  if (target instanceof Element) {
+    const linkElement = target.closest(".memo-md-link");
+    if (linkElement && view.dom.contains(linkElement)) {
+      const position = view.posAtDOM(linkElement, 0);
+      const url = findLinkUrlAt(view.state, position);
+      if (url) return url;
+    }
+  }
+  const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
+  if (position === null) return null;
+  return findLinkUrlAt(view.state, position);
+}
+
+/** リンクのホバー状態が変わったときに呼ばれるコールバックです。 */
+export type LinkHoverHandler = (url: string | null) => void;
+
+/**
+ * Ctrl+クリック（macOSではCmd+クリック）でリンクを開き、
+ * ホバー中のリンクURLを通知します。
+ * Ctrlを押している間だけポインターカーソルにし、通常クリックは
+ * カーソル移動のままにします。
+ */
+function linkMouseHandler(onHoverLink?: LinkHoverHandler): Extension {
+  let hoveredUrl: string | null = null;
+  let modifierDown = false;
+  let lastView: EditorView | null = null;
+
+  function update(view: EditorView, url: string | null) {
+    lastView = view;
+    if (url !== hoveredUrl) {
+      hoveredUrl = url;
+      onHoverLink?.(url);
+    }
+    view.dom.classList.toggle("memo-link-pointer", modifierDown && hoveredUrl !== null);
+  }
+
+  const handlers = EditorView.domEventHandlers({
+    mousedown(event, view) {
+      if (!(event.ctrlKey || event.metaKey) || event.button !== 0) return false;
+      const url = findLinkUrlAtEvent(view, event);
+      if (!url) return false;
+      event.preventDefault();
+      void openExternalUrl(url);
+      return true;
+    },
+    mousemove(event, view) {
+      modifierDown = event.ctrlKey || event.metaKey;
+      const target = event.target;
+      const onLink = target instanceof Element && target.closest(".memo-md-link") !== null;
+      // リンク上でもホバー中でもない移動では、判定を省きます。
+      if (!onLink && hoveredUrl === null) {
+        view.dom.classList.remove("memo-link-pointer");
+        return false;
+      }
+      update(view, onLink ? findLinkUrlAtEvent(view, event) : null);
+      return false;
+    },
+    mouseleave(_event, view) {
+      modifierDown = false;
+      update(view, null);
+      return false;
+    },
+    keydown(event, view) {
+      if (event.key === "Control" || event.key === "Meta") {
+        modifierDown = true;
+        update(view, hoveredUrl);
+      }
+      return false;
+    },
+    keyup(event, view) {
+      if (event.key === "Control" || event.key === "Meta") {
+        modifierDown = false;
+        update(view, hoveredUrl);
+      }
+      return false;
+    },
+    blur(_event, view) {
+      modifierDown = false;
+      update(view, null);
+      return false;
+    },
+  });
+
+  // エディタにフォーカスがないままCtrlを押した場合もポインターを切り替えます。
+  const modifierWatcher = ViewPlugin.fromClass(
+    class {
+      private readonly onKeyDown = (event: KeyboardEvent) => {
+        if ((event.key === "Control" || event.key === "Meta") && lastView) {
+          modifierDown = true;
+          update(lastView, hoveredUrl);
+        }
+      };
+      private readonly onKeyUp = (event: KeyboardEvent) => {
+        if ((event.key === "Control" || event.key === "Meta") && lastView) {
+          modifierDown = false;
+          update(lastView, hoveredUrl);
+        }
+      };
+      private readonly onWindowBlur = () => {
+        modifierDown = false;
+        if (lastView) update(lastView, null);
+      };
+
+      constructor() {
+        window.addEventListener("keydown", this.onKeyDown);
+        window.addEventListener("keyup", this.onKeyUp);
+        window.addEventListener("blur", this.onWindowBlur);
+      }
+
+      destroy() {
+        window.removeEventListener("keydown", this.onKeyDown);
+        window.removeEventListener("keyup", this.onKeyUp);
+        window.removeEventListener("blur", this.onWindowBlur);
+      }
+    },
+  );
+
+  return [handlers, modifierWatcher];
+}
 
 /** 入力補助の拡張一式です。ライブ表示と一緒に有効化します。 */
-export function markdownInput(): Extension {
+export function markdownInput(onHoverLink?: LinkHoverHandler): Extension {
   return [
     // インデントの単位は半角スペース2つです（リストの入れ子に合わせます）。
     indentUnit.of("  "),
@@ -263,6 +375,6 @@ export function markdownInput(): Extension {
         { key: "Shift-Tab", run: outdentList },
       ]),
     ),
-    linkClickHandler,
+    linkMouseHandler(onHoverLink),
   ];
 }

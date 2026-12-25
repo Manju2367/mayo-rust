@@ -233,6 +233,20 @@ html[data-theme="dark"] .memo-search-icon {
   padding-block-start: var(--spacing-2);
 }
 
+/* 文字数とホバー中リンクのURLです。URLが長くてもフッターを崩さないよう省略します。 */
+.app-footer-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.app-footer-link-url {
+  color: var(--color-text-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .note-list-panel {
   scrollbar-width: thin;
   scrollbar-color: var(--color-border-emphasized) var(--color-background-muted);
@@ -374,6 +388,12 @@ html[data-theme="dark"] .memo-search-icon {
 .memo-editor .memo-md-link {
   color: var(--color-text-accent);
   text-decoration: underline;
+}
+
+/* Ctrlを押しながらリンクにホバーしたときだけポインターにします。 */
+.memo-editor .cm-editor.memo-link-pointer .cm-content,
+.memo-editor .cm-editor.memo-link-pointer .memo-md-link {
+  cursor: pointer;
 }
 
 .memo-editor .memo-md-list-mark {

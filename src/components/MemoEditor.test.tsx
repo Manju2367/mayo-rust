@@ -3,6 +3,9 @@ import { createRef } from "react";
 import { act, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import MemoEditor, { type MemoEditorHandle } from "./MemoEditor";
+import { openUrl } from "@tauri-apps/plugin-opener";
+
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(async () => {}) }));
 
 // jsdomにはCodeMirrorの計測に必要なAPIがないため、空の結果を返す代用品を置きます。
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
@@ -174,5 +177,63 @@ describe("MemoEditor", () => {
     );
     expect(container.querySelector(".memo-md-checkbox")).toBeNull();
     expect(container.querySelector(".cm-content")?.textContent).toContain("# 見出し");
+  });
+  it("MarkdownリンクのCtrl+クリックで開き、ホバーでURLを通知する", () => {
+    const onHoverLinkUrl = vi.fn();
+    const { container } = render(
+      <MemoEditor
+        value={"[公式](https://example.com/path) と https://example.org/raw"}
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[]}
+        activeSearchMatchIndex={0}
+        markdown={true}
+        onHoverLinkUrl={onHoverLinkUrl}
+      />,
+    );
+    const links = container.querySelectorAll(".memo-md-link");
+    expect(links.length).toBe(2);
+    const editor = container.querySelector(".cm-editor");
+
+    // ホバーでURLが通知され、Ctrlなしではポインターになりません。
+    act(() => {
+      links[0].dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    });
+    expect(onHoverLinkUrl).toHaveBeenLastCalledWith("https://example.com/path");
+    expect(editor?.classList.contains("memo-link-pointer")).toBe(false);
+
+    // Ctrlを押すとポインターになり、離すと戻ります。
+    act(() => {
+      links[0].dispatchEvent(new MouseEvent("mousemove", { bubbles: true, ctrlKey: true }));
+    });
+    expect(editor?.classList.contains("memo-link-pointer")).toBe(true);
+    act(() => {
+      container
+        .querySelector(".cm-content")
+        ?.dispatchEvent(new KeyboardEvent("keyup", { key: "Control", bubbles: true }));
+    });
+    expect(editor?.classList.contains("memo-link-pointer")).toBe(false);
+
+    // Ctrl+クリックでMarkdownリンクも裸URLも開きます。
+    act(() => {
+      links[0].dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, cancelable: true, ctrlKey: true }),
+      );
+    });
+    expect(openUrl).toHaveBeenCalledWith("https://example.com/path");
+    act(() => {
+      links[1].dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, cancelable: true, ctrlKey: true }),
+      );
+    });
+    expect(openUrl).toHaveBeenCalledWith("https://example.org/raw");
+
+    // エディタから離れたらホバー通知が消えます。
+    act(() => {
+      container
+        .querySelector(".cm-content")
+        ?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+    });
+    expect(onHoverLinkUrl).toHaveBeenLastCalledWith(null);
   });
 });
