@@ -174,6 +174,47 @@ describe("markdownLivePreviewの装飾", () => {
     expect(doc.slice(continuations[0].from, continuations[0].from + 2)).toBe("  ");
   });
 
+  it("Shift+Enter直後の空の続き行も装飾され、行頭スペースが隠れる", () => {
+    // 改行直後はスペースだけの行で、カーソルはその行末にあります。
+    const doc = "- 項目\n  \n本文";
+    const cursor = doc.indexOf("\n本文");
+    const { collected } = decorationsAt(doc, cursor);
+    const continuations = collected.filter((d) => d.className === "memo-md-continuation-line");
+    expect(continuations).toHaveLength(1);
+    expect(continuations[0].style).toBe("--memo-md-indent: 0");
+    expect(hiddenRanges(doc, cursor)).toContain("  ");
+
+    // 入力を始めた後も同じ装飾のままです（位置が跳ねません）。
+    const typed = "- 項目\n  続き\n本文";
+    const typedDecorations = decorationsAt(typed, typed.indexOf("続き") + 2).collected;
+    expect(
+      typedDecorations.filter((d) => d.className === "memo-md-continuation-line"),
+    ).toHaveLength(1);
+  });
+
+  it("チェックボックスの入力途中は固定幅領域に入らず生テキストで打てる", () => {
+    const slotText = (doc: string) => {
+      const { collected } = decorationsAt(doc, doc.length);
+      const slot = collected.find((d) => d.className?.includes("memo-md-marker-slot"));
+      return slot && doc.slice(slot.from, slot.to);
+    };
+    // 入力途中の状態では記号スロットを使いません。
+    expect(slotText("-")).toBeUndefined();
+    expect(slotText("- [")).toBeUndefined();
+    const typing = decorationsAt("- [", 3).collected.find((d) =>
+      d.className?.includes("memo-md-marker-typing"),
+    );
+    expect(typing && "- [".slice(typing.from, typing.to)).toBe("-");
+    expect(slotText("- [ ")).toBeUndefined();
+    expect(slotText("- [ ]")).toBeUndefined();
+    // 空の箇条書きと、完成したチェックボックスは固定幅領域に入ります。
+    expect(slotText("- ")).toBe("- ");
+    expect(slotText("- [ ] ")).toBe("- [ ] ");
+    // 番号リストの入力途中も同様に確認します。
+    expect(slotText("1.")).toBeUndefined();
+    expect(slotText("1. ")).toBe("1. ");
+  });
+
   it("空行を挟んだ字下げ行や、リストでない字下げは続き行にしない", () => {
     const doc = "- 項目\n\n  空行の後\n    ただの字下げ\n本文";
     const { collected } = decorationsAt(doc, doc.length);

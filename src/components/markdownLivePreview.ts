@@ -335,7 +335,14 @@ export function buildMarkdownDecorations(state: EditorState): {
       if (fixedWidth) mark(listMark.from, markerEnd, "memo-md-list-mark memo-md-marker-slot");
       else mark(listMark.from, listMark.to, "memo-md-list-mark memo-md-marker");
     } else if (markerText === "-" && isActiveLine(item.from)) {
-      if (fixedWidth) markMarkerSlot(listMark.from, markerEnd);
+      // チェックボックスの入力途中（- [ や - [ ] など）では固定幅領域を
+      // 使わず生テキストのままにします。領域に入れると記号の後ろに
+      // 余白が入り、[ ] を続けて打てなくなるためです。
+      const typingTask = parsed?.kind === "bullet" && /^\[(?:[ xX]\]?|\])?$/.test(parsed.content);
+      if (fixedWidth && typingTask) {
+        // 記号の位置だけは通常のリスト行に合わせ、幅は自然なままにします。
+        mark(listMark.from, listMark.to, "memo-md-marker memo-md-marker-typing");
+      } else if (fixedWidth) markMarkerSlot(listMark.from, markerEnd);
       else markMarker(listMark.from, listMark.to);
     } else if (markerText === "-") {
       const widget = Decoration.replace({ widget: new BulletWidget() });
@@ -362,7 +369,22 @@ export function buildMarkdownDecorations(state: EditorState): {
     for (let number = 1; number <= doc.lines; number += 1) {
       const line = doc.line(number);
       if (line.text.trim() === "") {
-        stack.length = 0;
+        // Shift+Enter直後の空の続き行（スペースだけの行）も続き行として
+        // 装飾します。空行として扱うと、入力を始めるまで行頭スペースが
+        // そのまま表示されて本文位置がずれます。
+        const indent = line.text;
+        const contextIndex =
+          indent.length === 0
+            ? -1
+            : stack.map((context) => context.contentIndent).lastIndexOf(indent.length);
+        if (contextIndex === -1) {
+          stack.length = 0;
+          continue;
+        }
+        const context = stack[contextIndex];
+        stack.length = contextIndex + 1;
+        decorateListLine(line.from, context.level, true);
+        hide(line.from, line.from + indent.length);
         continue;
       }
       const parsed = parseListLine(line.text);
