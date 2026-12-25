@@ -403,6 +403,14 @@ html[data-theme="dark"] .memo-search-icon {
  */
 .memo-editor .cm-content {
   --memo-md-marker-width: 1.75em;
+  /*
+   * タブ文字の表示幅もリスト1段分に揃え、行頭タブの字下げが
+   * リスト入れ子の格子に乗るようにします。.mdと.txtの両方に効くため、
+   * 表示切替で位置が跳ねません。CodeMirrorがインラインスタイルで
+   * tab-size（列数）を書くため、長さ指定を効かせるには!importantが要ります。
+   * 内部の列計算（tabSize=4列）はインデント4スペースと一致するので変えません。
+   */
+  tab-size: var(--memo-md-marker-width) !important;
 }
 
 .memo-editor .cm-line.memo-md-list-line,
