@@ -64,11 +64,42 @@ function nextListMarker(list: ListLine): string {
 }
 
 /**
+ * 続き行の親リスト項目を探します。
+ * 続き行かどうかは、上の行をたどって本文開始位置が一致する
+ * リスト項目があるかで判定します。入れ子の項目を挟んで
+ * 親項目の続き行になる場合があるため、一致しない項目は読み飛ばします。
+ * 空行や字下げのない行を挟んだ場合は続き行ではありません。
+ */
+function findContinuationParent(
+  state: EditorState,
+  lineNumber: number,
+): { indentLength: number; parent: ListLine } | null {
+  const line = state.doc.line(lineNumber);
+  if (parseListLine(line.text)) return null;
+  const indentLength = /^[ \t]+/.exec(line.text)?.[0].length ?? 0;
+  if (indentLength === 0) return null;
+  for (let number = lineNumber - 1; number >= 1; number -= 1) {
+    const above = state.doc.line(number);
+    if (above.text.trim() === "") return null;
+    const aboveList = parseListLine(above.text);
+    if (aboveList) {
+      if (aboveList.markerLength === indentLength) return { indentLength, parent: aboveList };
+      continue;
+    }
+    const aboveIndentLength = /^[ \t]+/.exec(above.text)?.[0].length ?? 0;
+    if (aboveIndentLength === 0) return null;
+  }
+  return null;
+}
+
+/**
  * Enterでリストを継続します。
+ * Shift+Enterの続き行でEnterした場合は、親項目と同じ種類・同じ段の
+ * 次の項目を挿入します。空の続き行では、その行自体を次の項目に置き換えます。
  * 空の項目でEnterした場合は、インデントがあれば1段戻し、
  * なければ記号を消してリストを終了します。
- * リスト行でない・選択範囲がある・カーソルが記号より前にある場合は
- * falseを返して通常の改行に任せます。
+ * リスト行・続き行でない・選択範囲がある・カーソルが記号や
+ * 続き行のインデントより前にある場合は、falseを返して通常の改行に任せます。
  */
 export const continueList: Command = (view) => {
   const { state } = view;
@@ -76,7 +107,28 @@ export const continueList: Command = (view) => {
   if (!range.empty) return false;
   const line = state.doc.lineAt(range.from);
   const list = parseListLine(line.text);
-  if (!list) return false;
+  if (!list) {
+    const continuation = findContinuationParent(state, line.number);
+    if (!continuation) return false;
+    if (range.from < line.from + continuation.indentLength) return false;
+    const marker = nextListMarker(continuation.parent);
+    if (line.text.trim() === "") {
+      // 空の続き行は残さず、その行を次の項目にします。
+      view.dispatch({
+        changes: { from: line.from, to: line.to, insert: marker },
+        selection: { anchor: line.from + marker.length },
+        scrollIntoView: true,
+      });
+    } else {
+      const insert = `\n${marker}`;
+      view.dispatch({
+        changes: { from: range.from, insert },
+        selection: { anchor: range.from + insert.length },
+        scrollIntoView: true,
+      });
+    }
+    return true;
+  }
   if (range.from < line.from + list.markerLength) return false;
 
   if (list.content.trim() === "") {
@@ -121,21 +173,8 @@ function continuationIndent(state: EditorState, lineNumber: number): string | nu
   const list = parseListLine(line.text);
   if (list) return " ".repeat(list.markerLength);
 
-  const indent = /^[ \t]+/.exec(line.text)?.[0] ?? "";
-  if (indent.length === 0) return null;
-  for (let number = lineNumber - 1; number >= 1; number -= 1) {
-    const above = state.doc.line(number);
-    if (above.text.trim() === "") return null;
-    const aboveList = parseListLine(above.text);
-    if (aboveList) {
-      if (aboveList.markerLength === indent.length) return " ".repeat(indent.length);
-      // 入れ子の項目を挟んで親項目の続き行になる場合があるため、探し続けます。
-      continue;
-    }
-    const aboveIndent = /^[ \t]+/.exec(above.text)?.[0] ?? "";
-    if (aboveIndent.length === 0) return null;
-  }
-  return null;
+  const continuation = findContinuationParent(state, lineNumber);
+  return continuation ? " ".repeat(continuation.indentLength) : null;
 }
 
 /**

@@ -78,7 +78,7 @@ describe("markdownLivePreviewの装飾", () => {
     expect(hiddenInside).toContain("`");
   });
 
-  it("箇条書きは•に、チェックボックスは部品に置き換わる", () => {
+  it("箇条書きは丸の部品に、チェックボックスは部品に置き換わる", () => {
     const doc = "- 項目\n- [ ] 未完\n- [x] 完了\n本文";
     const { collected } = decorationsAt(doc, doc.length);
     const widgets = collected.filter((d) => d.hasWidget);

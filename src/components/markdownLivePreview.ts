@@ -31,15 +31,17 @@ const markdownLanguage = new Language(
 );
 
 /**
- * 箇条書きの「-」の代わりに表示する記号です。
- * フォントが等幅でないため、記号は固定幅の領域（スロット）に入れ、
+ * 箇条書きの「-」の代わりに表示する丸です。
+ * 文字の「•」は細く記号っぽく見えるため、CSSで描いた丸にします。
+ * フォントが等幅でないため、丸は固定幅の領域（スロット）に入れ、
  * 本文の開始位置がスペース幅に左右されないようにします。
+ * 入れ子の段でも同じ丸を使います。
  */
 class BulletWidget extends WidgetType {
   toDOM(): HTMLElement {
     const span = document.createElement("span");
     span.className = "memo-md-marker-slot memo-md-bullet";
-    span.textContent = "•";
+    span.setAttribute("aria-hidden", "true");
     return span;
   }
 

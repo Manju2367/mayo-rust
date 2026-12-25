@@ -444,6 +444,22 @@ html[data-theme="dark"] .memo-search-icon {
   color: var(--color-text-secondary);
 }
 
+/*
+ * 箇条書きの丸です。文字サイズに連動する直径にして、
+ * 行の高さの中央あたりに置きます。色は両テーマで見える
+ * 副次テキスト色のトークンを使います。
+ */
+.memo-editor .memo-md-bullet::before {
+  content: "";
+  display: block;
+  width: 0.45em;
+  height: 0.45em;
+  margin-top: calc((1em * var(--text-body-leading, 1.4) - 0.45em) / 2);
+  margin-left: 0.3em;
+  border-radius: 50%;
+  background-color: var(--color-text-secondary);
+}
+
 /* カーソル時に見えるMarkdown記号は薄くして、本文と区別します。 */
 .memo-editor .memo-md-marker {
   color: var(--color-text-secondary);

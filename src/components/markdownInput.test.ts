@@ -93,6 +93,54 @@ describe("continueList（Enterでリスト継続）", () => {
     expect(run(continueList, "本文", 2).handled).toBe(false);
     expect(run(continueList, "- 項目", 0).handled).toBe(false);
   });
+
+  it("続き行でEnterすると親項目と同じ種類の次の項目を作る", () => {
+    const bullet = "- 項目\n  続き";
+    const result = run(continueList, bullet, bullet.length);
+    expect(result.doc).toBe("- 項目\n  続き\n- ");
+    expect(result.anchor).toBe(result.doc.length);
+    // 番号リストは親の次の番号、チェックボックスは未チェックで継続します。
+    const ordered = "2. 項目\n   続き";
+    expect(run(continueList, ordered, ordered.length).doc).toBe("2. 項目\n   続き\n3. ");
+    const task = "- [x] 済み\n      続き";
+    expect(run(continueList, task, task.length).doc).toBe("- [x] 済み\n      続き\n- [ ] ");
+    const emptyTask = "- [] 項目\n     続き";
+    expect(run(continueList, emptyTask, emptyTask.length).doc).toBe("- [] 項目\n     続き\n- [ ] ");
+  });
+
+  it("入れ子の続き行では段を維持し、複数行の続き行でも次の項目を作る", () => {
+    const nested = "- 親\n    - 子\n      子の続き\n      もう一行";
+    expect(run(continueList, nested, nested.length).doc).toBe(`${nested}\n    - `);
+    // 入れ子を挟んだ親の続き行では、親の段の次の項目になります。
+    const parentContinuation = "- 親\n    - 子\n  親の続き";
+    expect(run(continueList, parentContinuation, parentContinuation.length).doc).toBe(
+      "- 親\n    - 子\n  親の続き\n- ",
+    );
+  });
+
+  it("続き行の途中では残りを次の項目へ送る", () => {
+    const doc = "- 項目\n  前半後半";
+    const result = run(continueList, doc, doc.indexOf("後半"));
+    expect(result.doc).toBe("- 項目\n  前半\n- 後半");
+    expect(result.anchor).toBe("- 項目\n  前半\n- ".length);
+  });
+
+  it("空の続き行でEnterすると、その行が次の項目になる", () => {
+    const doc = "- 項目\n  ";
+    const result = run(continueList, doc, doc.length);
+    expect(result.doc).toBe("- 項目\n- ");
+    expect(result.anchor).toBe(result.doc.length);
+  });
+
+  it("続き行でない字下げ行やインデント内では通常の改行に任せる", () => {
+    const plain = "    ただの字下げ";
+    expect(run(continueList, plain, plain.length).handled).toBe(false);
+    // 空行を挟んだ字下げ行は続き行ではありません。
+    const separated = "- 項目\n\n  字下げ";
+    expect(run(continueList, separated, separated.length).handled).toBe(false);
+    // カーソルが続き行のインデント内にある場合も任せます。
+    expect(run(continueList, "- 項目\n  続き", 6).handled).toBe(false);
+  });
 });
 
 describe("indentList / outdentList（Tab / Shift+Tab）", () => {
