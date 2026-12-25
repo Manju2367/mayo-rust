@@ -78,7 +78,7 @@ describe("markdownLivePreviewの装飾", () => {
     expect(hiddenInside).toContain("`");
   });
 
-  it("箇条書きは•に、チェックボックスは部品に置き換わる", () => {
+  it("箇条書きは丸の部品に、チェックボックスは部品に置き換わる", () => {
     const doc = "- 項目\n- [ ] 未完\n- [x] 完了\n本文";
     const { collected } = decorationsAt(doc, doc.length);
     const widgets = collected.filter((d) => d.hasWidget);
@@ -251,6 +251,47 @@ describe("markdownLivePreviewの装飾", () => {
     expect(typed.filter((d) => d.hasWidget)).toHaveLength(1);
     const slot = typed.find((d) => d.className?.includes("memo-md-marker-slot"));
     expect(slot && "- 項目\n- あ".slice(slot.from, slot.to)).toBe("- ");
+  });
+
+  it("タブで字下げした行は続き行にせず、タブを隠さない", () => {
+    // 箇条書きの下のタブ2個・番号リストの下のタブ3個・
+    // チェックボックスの下のタブ6個は、文字数が本文開始位置と
+    // 一致しても続き行ではありません。
+    for (const doc of [
+      "- 項目\n\t\t",
+      "- 項目\n\t\t字下げ",
+      "1. 項目\n\t\t\t",
+      "- [ ] 項目\n\t\t\t\t\t\t",
+    ]) {
+      const { collected } = decorationsAt(doc, doc.length);
+      expect(collected.some((d) => d.className === "memo-md-continuation-line")).toBe(false);
+      expect(hiddenRanges(doc, doc.length).some((range) => range.includes("\t"))).toBe(false);
+    }
+    // 入れ子項目の下でも同様です。
+    const nested = "- 親\n    - 子\n\t\t\t\t\t\t";
+    const { collected } = decorationsAt(nested, nested.length);
+    expect(collected.some((d) => d.className === "memo-md-continuation-line")).toBe(false);
+  });
+
+  it("空の続き行にTabを打っても続き行の装飾が残り、タブは隠れない", () => {
+    // Shift+Enter直後の空の続き行でTabを打つと、続き行スペースの
+    // 後ろにタブが付きます。装飾が外れると左余白が消えた分と
+    // タブ幅が相殺し、入力できていないように見えます。
+    for (const [doc, indent] of [
+      ["- 項目\n  \t", "  "],
+      ["- 項目\n  \t\t", "  "],
+      ["1. 項目\n   \t", "   "],
+      ["- [ ] 項目\n      \t", "      "],
+      ["- 親\n    - 子\n      \t", "      "],
+      // 文字のある続き行の行頭・行末のタブも隠れません。
+      ["- 項目\n  \t続き", "  "],
+      ["- 項目\n  続き\t", "  "],
+    ] as const) {
+      const { collected } = decorationsAt(doc, doc.length);
+      expect(collected.some((d) => d.className === "memo-md-continuation-line")).toBe(true);
+      expect(hiddenRanges(doc, doc.length)).toContain(indent);
+      expect(hiddenRanges(doc, doc.length).some((range) => range.includes("\t"))).toBe(false);
+    }
   });
 
   it("空行を挟んだ字下げ行や、リストでない字下げは続き行にしない", () => {

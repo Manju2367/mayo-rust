@@ -31,15 +31,17 @@ const markdownLanguage = new Language(
 );
 
 /**
- * 箇条書きの「-」の代わりに表示する記号です。
- * フォントが等幅でないため、記号は固定幅の領域（スロット）に入れ、
+ * 箇条書きの「-」の代わりに表示する丸です。
+ * 文字の「•」は細く記号っぽく見えるため、CSSで描いた丸にします。
+ * フォントが等幅でないため、丸は固定幅の領域（スロット）に入れ、
  * 本文の開始位置がスペース幅に左右されないようにします。
+ * 入れ子の段でも同じ丸を使います。
  */
 class BulletWidget extends WidgetType {
   toDOM(): HTMLElement {
     const span = document.createElement("span");
     span.className = "memo-md-marker-slot memo-md-bullet";
-    span.textContent = "•";
+    span.setAttribute("aria-hidden", "true");
     return span;
   }
 
@@ -414,6 +416,10 @@ export function buildMarkdownDecorations(state: EditorState): {
    * 本文開始位置とインデントが一致する行として判定し、
    * 行頭スペースを隠して記号領域と同じ余白で本文位置に揃えます。
    * 空行を挟んだ行は続き行にしません。
+   * 対象はShift+Enterが入れる半角スペースのインデントだけです。
+   * タブも数えると、箇条書きの下でタブを2回打った行などが
+   * 本文開始位置と文字数で一致して続き行と誤判定され、
+   * タブが隠れてカーソルが進まないように見えます。
    */
   function decorateContinuationLines() {
     interface ListContext {
@@ -429,7 +435,11 @@ export function buildMarkdownDecorations(state: EditorState): {
         // Shift+Enter直後の空の続き行（スペースだけの行）も続き行として
         // 装飾します。空行として扱うと、入力を始めるまで行頭スペースが
         // そのまま表示されて本文位置がずれます。
-        const indent = line.text;
+        // 続き行スペースの後ろにTabを打った行も同じです。装飾を外すと
+        // 左余白が消えた分とタブ幅が相殺し、カーソルがほとんど
+        // 進まない（記号が長い項目では跳ねる）ように見えます。
+        // 隠すのは続き行スペースだけで、タブはそのまま表示します。
+        const indent = /^( +)[\t ]*$/.exec(line.text)?.[1] ?? "";
         const contextIndex =
           indent.length === 0
             ? -1
@@ -456,7 +466,7 @@ export function buildMarkdownDecorations(state: EditorState): {
         });
         continue;
       }
-      const indent = /^[ \t]+/.exec(line.text)?.[0] ?? "";
+      const indent = /^ +/.exec(line.text)?.[0] ?? "";
       const contextIndex =
         indent.length === 0
           ? -1
