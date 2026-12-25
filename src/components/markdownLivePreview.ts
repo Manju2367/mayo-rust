@@ -416,6 +416,10 @@ export function buildMarkdownDecorations(state: EditorState): {
    * 本文開始位置とインデントが一致する行として判定し、
    * 行頭スペースを隠して記号領域と同じ余白で本文位置に揃えます。
    * 空行を挟んだ行は続き行にしません。
+   * 対象はShift+Enterが入れる半角スペースのインデントだけです。
+   * タブも数えると、箇条書きの下でタブを2回打った行などが
+   * 本文開始位置と文字数で一致して続き行と誤判定され、
+   * タブが隠れてカーソルが進まないように見えます。
    */
   function decorateContinuationLines() {
     interface ListContext {
@@ -431,7 +435,7 @@ export function buildMarkdownDecorations(state: EditorState): {
         // Shift+Enter直後の空の続き行（スペースだけの行）も続き行として
         // 装飾します。空行として扱うと、入力を始めるまで行頭スペースが
         // そのまま表示されて本文位置がずれます。
-        const indent = line.text;
+        const indent = /^ +$/.test(line.text) ? line.text : "";
         const contextIndex =
           indent.length === 0
             ? -1
@@ -458,7 +462,7 @@ export function buildMarkdownDecorations(state: EditorState): {
         });
         continue;
       }
-      const indent = /^[ \t]+/.exec(line.text)?.[0] ?? "";
+      const indent = /^ +/.exec(line.text)?.[0] ?? "";
       const contextIndex =
         indent.length === 0
           ? -1

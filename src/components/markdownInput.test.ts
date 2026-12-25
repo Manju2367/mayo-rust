@@ -125,11 +125,28 @@ describe("continueList（Enterでリスト継続）", () => {
     expect(result.anchor).toBe("- 項目\n  前半\n- ".length);
   });
 
-  it("空の続き行でEnterすると、その行が次の項目になる", () => {
+  it("空の続き行でEnterすると、インデントを消して普通の空行に戻る", () => {
     const doc = "- 項目\n  ";
     const result = run(continueList, doc, doc.length);
-    expect(result.doc).toBe("- 項目\n- ");
+    expect(result.doc).toBe("- 項目\n");
     expect(result.anchor).toBe(result.doc.length);
+    // 番号・チェックボックス・入れ子でも、リスト項目にはせず空行に戻ります。
+    const ordered = "1. 項目\n   ";
+    expect(run(continueList, ordered, ordered.length).doc).toBe("1. 項目\n");
+    const task = "- [ ] 項目\n      ";
+    expect(run(continueList, task, task.length).doc).toBe("- [ ] 項目\n");
+    const nested = "- 親\n    - 子\n      ";
+    const nestedResult = run(continueList, nested, nested.length);
+    expect(nestedResult.doc).toBe("- 親\n    - 子\n");
+    expect(nestedResult.anchor).toBe(nestedResult.doc.length);
+  });
+
+  it("タブで字下げした行は続き行として扱わない", () => {
+    // 箇条書きの下でタブを2回打った行は、文字数が本文開始位置と
+    // 一致しても続き行ではありません（表示でタブが隠れるのを防ぎます）。
+    const doc = "- 項目\n\t\t";
+    expect(run(continueList, doc, doc.length).handled).toBe(false);
+    expect(run(insertListContinuation, "- 項目\n\t\t字下げ", 10).doc).toBe("- 項目\n\t\t字下げ\n");
   });
 
   it("続き行でない字下げ行やインデント内では通常の改行に任せる", () => {

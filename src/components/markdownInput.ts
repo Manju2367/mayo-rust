@@ -69,6 +69,10 @@ function nextListMarker(list: ListLine): string {
  * リスト項目があるかで判定します。入れ子の項目を挟んで
  * 親項目の続き行になる場合があるため、一致しない項目は読み飛ばします。
  * 空行や字下げのない行を挟んだ場合は続き行ではありません。
+ * 続き行のインデントはShift+Enterが入れる半角スペースだけを対象にします。
+ * タブも数えると、例えば箇条書きの下でタブを2回打った行が
+ * 本文開始位置（2文字）と一致して続き行と誤判定され、
+ * 表示装飾でタブが隠れてカーソルが進まないように見えます。
  */
 function findContinuationParent(
   state: EditorState,
@@ -76,7 +80,7 @@ function findContinuationParent(
 ): { indentLength: number; parent: ListLine } | null {
   const line = state.doc.line(lineNumber);
   if (parseListLine(line.text)) return null;
-  const indentLength = /^[ \t]+/.exec(line.text)?.[0].length ?? 0;
+  const indentLength = /^ +/.exec(line.text)?.[0].length ?? 0;
   if (indentLength === 0) return null;
   for (let number = lineNumber - 1; number >= 1; number -= 1) {
     const above = state.doc.line(number);
@@ -86,7 +90,7 @@ function findContinuationParent(
       if (aboveList.markerLength === indentLength) return { indentLength, parent: aboveList };
       continue;
     }
-    const aboveIndentLength = /^[ \t]+/.exec(above.text)?.[0].length ?? 0;
+    const aboveIndentLength = /^ +/.exec(above.text)?.[0].length ?? 0;
     if (aboveIndentLength === 0) return null;
   }
   return null;
@@ -94,8 +98,9 @@ function findContinuationParent(
 
 /**
  * Enterでリストを継続します。
- * Shift+Enterの続き行でEnterした場合は、親項目と同じ種類・同じ段の
- * 次の項目を挿入します。空の続き行では、その行自体を次の項目に置き換えます。
+ * Shift+Enterの続き行に文字がある状態でEnterした場合は、親項目と
+ * 同じ種類・同じ段の次の項目を挿入します。空の続き行でEnterした場合は、
+ * 続き行のインデントを消して普通の空行に戻します。
  * 空の項目でEnterした場合は、インデントがあれば1段戻し、
  * なければ記号を消してリストを終了します。
  * リスト行・続き行でない・選択範囲がある・カーソルが記号や
@@ -111,15 +116,15 @@ export const continueList: Command = (view) => {
     const continuation = findContinuationParent(state, line.number);
     if (!continuation) return false;
     if (range.from < line.from + continuation.indentLength) return false;
-    const marker = nextListMarker(continuation.parent);
     if (line.text.trim() === "") {
-      // 空の続き行は残さず、その行を次の項目にします。
+      // 空の続き行ではリスト項目にせず、インデントを消して空行に戻します。
       view.dispatch({
-        changes: { from: line.from, to: line.to, insert: marker },
-        selection: { anchor: line.from + marker.length },
+        changes: { from: line.from, to: line.to, insert: "" },
+        selection: { anchor: line.from },
         scrollIntoView: true,
       });
     } else {
+      const marker = nextListMarker(continuation.parent);
       const insert = `\n${marker}`;
       view.dispatch({
         changes: { from: range.from, insert },

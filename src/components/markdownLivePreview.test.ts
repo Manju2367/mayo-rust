@@ -253,6 +253,26 @@ describe("markdownLivePreviewの装飾", () => {
     expect(slot && "- 項目\n- あ".slice(slot.from, slot.to)).toBe("- ");
   });
 
+  it("タブで字下げした行は続き行にせず、タブを隠さない", () => {
+    // 箇条書きの下のタブ2個・番号リストの下のタブ3個・
+    // チェックボックスの下のタブ6個は、文字数が本文開始位置と
+    // 一致しても続き行ではありません。
+    for (const doc of [
+      "- 項目\n\t\t",
+      "- 項目\n\t\t字下げ",
+      "1. 項目\n\t\t\t",
+      "- [ ] 項目\n\t\t\t\t\t\t",
+    ]) {
+      const { collected } = decorationsAt(doc, doc.length);
+      expect(collected.some((d) => d.className === "memo-md-continuation-line")).toBe(false);
+      expect(hiddenRanges(doc, doc.length).some((range) => range.includes("\t"))).toBe(false);
+    }
+    // 入れ子項目の下でも同様です。
+    const nested = "- 親\n    - 子\n\t\t\t\t\t\t";
+    const { collected } = decorationsAt(nested, nested.length);
+    expect(collected.some((d) => d.className === "memo-md-continuation-line")).toBe(false);
+  });
+
   it("空行を挟んだ字下げ行や、リストでない字下げは続き行にしない", () => {
     const doc = "- 項目\n\n  空行の後\n    ただの字下げ\n本文";
     const { collected } = decorationsAt(doc, doc.length);
