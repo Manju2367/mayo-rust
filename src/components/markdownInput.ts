@@ -1,0 +1,268 @@
+import { EditorSelection, Prec, type EditorState, type Extension } from "@codemirror/state";
+import { ensureSyntaxTree, indentUnit } from "@codemirror/language";
+import { EditorView, keymap, type Command } from "@codemirror/view";
+import { indentLess, indentMore } from "@codemirror/commands";
+import { openUrl } from "@tauri-apps/plugin-opener";
+
+/**
+ * .mdメモの入力補助です。Ctrl+Bの太字トグル、リストの自動継続、
+ * Tab / Shift+Tabのインデント、Ctrl+クリックでリンクを開く挙動をまとめます。
+ * ライブ表示と一緒に有効化するため、.txtメモの挙動には影響しません。
+ */
+
+/** リスト行の行頭記号を分解したものです。 */
+interface ListLine {
+  /** 行頭のインデント（空白またはタブ）。 */
+  indent: string;
+  /** 記号の種類です。 */
+  kind: "bullet" | "ordered" | "task";
+  /** 番号リストの現在の番号です。 */
+  number?: number;
+  /** 番号の後ろの区切り文字（. か )）です。 */
+  delimiter?: string;
+  /** 行頭記号と後続の空白までの長さです。 */
+  markerLength: number;
+  /** 記号の後ろの本文です。 */
+  content: string;
+}
+
+const listLinePattern = /^([ \t]*)(?:(-)([ \t]+)(\[(?: |x|X)\][ \t]+)?|(\d+)([.)])([ \t]+))(.*)$/;
+
+/** 行テキストがリスト項目なら分解し、そうでなければnullを返します。 */
+export function parseListLine(text: string): ListLine | null {
+  const match = listLinePattern.exec(text);
+  if (!match) return null;
+  const [, indent, bullet, bulletSpace, task, number, delimiter, orderedSpace, content] = match;
+  if (bullet) {
+    return {
+      indent,
+      kind: task ? "task" : "bullet",
+      markerLength: indent.length + bullet.length + bulletSpace.length + (task?.length ?? 0),
+      content,
+    };
+  }
+  return {
+    indent,
+    kind: "ordered",
+    number: Number(number),
+    delimiter,
+    markerLength: indent.length + number.length + delimiter.length + orderedSpace.length,
+    content,
+  };
+}
+
+/** 次のリスト項目の行頭記号（インデント込み）を作ります。 */
+function nextListMarker(list: ListLine): string {
+  if (list.kind === "task") return `${list.indent}- [ ] `;
+  if (list.kind === "ordered") return `${list.indent}${(list.number ?? 1) + 1}${list.delimiter} `;
+  return `${list.indent}- `;
+}
+
+/**
+ * Enterでリストを継続します。
+ * 空の項目でEnterした場合は、インデントがあれば1段戻し、
+ * なければ記号を消してリストを終了します。
+ * リスト行でない・選択範囲がある・カーソルが記号より前にある場合は
+ * falseを返して通常の改行に任せます。
+ */
+export const continueList: Command = (view) => {
+  const { state } = view;
+  const range = state.selection.main;
+  if (!range.empty) return false;
+  const line = state.doc.lineAt(range.from);
+  const list = parseListLine(line.text);
+  if (!list) return false;
+  if (range.from < line.from + list.markerLength) return false;
+
+  if (list.content.trim() === "") {
+    // 空の項目です。インデントを1段戻すか、記号を消して終了します。
+    if (list.indent.length > 0) {
+      const dedent = list.indent.endsWith("\t") ? 1 : Math.min(2, list.indent.length);
+      view.dispatch({
+        changes: { from: line.from, to: line.from + dedent },
+        selection: { anchor: range.from - dedent },
+        scrollIntoView: true,
+      });
+    } else {
+      view.dispatch({
+        changes: { from: line.from, to: line.from + list.markerLength },
+        selection: { anchor: line.from },
+        scrollIntoView: true,
+      });
+    }
+    return true;
+  }
+
+  const insert = `\n${nextListMarker(list)}`;
+  view.dispatch({
+    changes: { from: range.from, insert },
+    selection: { anchor: range.from + insert.length },
+    scrollIntoView: true,
+  });
+  return true;
+};
+
+/** 選択範囲が複数行にまたがるか、カーソル行がリスト項目かを判定します。 */
+function shouldIndent(state: EditorState): boolean {
+  const { from, to } = state.selection.main;
+  if (state.doc.lineAt(from).number !== state.doc.lineAt(to).number) return true;
+  return parseListLine(state.doc.lineAt(from).text) !== null;
+}
+
+/**
+ * Tabでリスト行や複数行選択をインデントします。
+ * それ以外の行ではfalseを返し、従来のタブ文字挿入に任せます。
+ */
+export const indentList: Command = (view) => (shouldIndent(view.state) ? indentMore(view) : false);
+
+/** Shift+Tabでインデントを戻します。対象外の行では従来挙動に任せます。 */
+export const outdentList: Command = (view) => (shouldIndent(view.state) ? indentLess(view) : false);
+
+/**
+ * Ctrl+Bで太字をトグルします。
+ * 選択範囲を ** で囲み、既に太字なら外します。
+ * 選択がなければ空の **** を入れてカーソルを中央に置きます。
+ */
+export const toggleBold: Command = (view) => {
+  const { state } = view;
+  const spec = state.changeByRange((range) => {
+    const doc = state.doc;
+    if (range.empty) {
+      const before = doc.sliceString(Math.max(0, range.from - 2), range.from);
+      const after = doc.sliceString(range.from, range.from + 2);
+      if (before === "**" && after === "**") {
+        return {
+          changes: [
+            { from: range.from - 2, to: range.from },
+            { from: range.from, to: range.from + 2 },
+          ],
+          range: EditorSelection.cursor(range.from - 2),
+        };
+      }
+      return {
+        changes: { from: range.from, insert: "****" },
+        range: EditorSelection.cursor(range.from + 2),
+      };
+    }
+
+    const selected = doc.sliceString(range.from, range.to);
+    if (selected.length >= 4 && selected.startsWith("**") && selected.endsWith("**")) {
+      return {
+        changes: [
+          { from: range.from, to: range.from + 2 },
+          { from: range.to - 2, to: range.to },
+        ],
+        range: EditorSelection.range(range.from, range.to - 4),
+      };
+    }
+    const before = doc.sliceString(Math.max(0, range.from - 2), range.from);
+    const after = doc.sliceString(range.to, range.to + 2);
+    if (before === "**" && after === "**") {
+      return {
+        changes: [
+          { from: range.from - 2, to: range.from },
+          { from: range.to, to: range.to + 2 },
+        ],
+        range: EditorSelection.range(range.from - 2, range.to - 2),
+      };
+    }
+    return {
+      changes: [
+        { from: range.from, insert: "**" },
+        { from: range.to, insert: "**" },
+      ],
+      range: EditorSelection.range(range.from + 2, range.to + 2),
+    };
+  });
+  view.dispatch({ ...spec, scrollIntoView: true });
+  return true;
+};
+
+/** 開いてよいURLか（http / httpsのみ）を判定します。 */
+export function isOpenableUrl(text: string): boolean {
+  try {
+    const url = new URL(text);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 指定位置にあるリンクのURLを返します。
+ * Markdownリンク [文字](URL) と裸URLの両方に対応し、
+ * http / https以外（相対パスや他スキーム）はnullを返します。
+ */
+export function findLinkUrlAt(state: EditorState, position: number): string | null {
+  const tree = ensureSyntaxTree(state, state.doc.length, 5000);
+  if (!tree) return null;
+  let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(position, 1);
+  while (node) {
+    if (node.name === "Link") {
+      const urlNode = node.getChild("URL");
+      if (urlNode) {
+        const url = state.doc.sliceString(urlNode.from, urlNode.to);
+        return isOpenableUrl(url) ? url : null;
+      }
+      return null;
+    }
+    if (node.name === "URL" && node.parent?.name !== "Link") {
+      // 裸URLです。文末の句読点などはリンクに含めません（装飾側と同じ扱い）。
+      let end = node.to;
+      while (
+        end > node.from &&
+        "。、！？）」』】,.!?;:".includes(state.doc.sliceString(end - 1, end))
+      ) {
+        end -= 1;
+      }
+      if (position > end) return null;
+      const url = state.doc.sliceString(node.from, end);
+      return isOpenableUrl(url) ? url : null;
+    }
+    node = node.parent;
+  }
+  return null;
+}
+
+/** URLを既定のブラウザで開きます。Tauri外（開発時のブラウザ表示）では新規タブに落とします。 */
+async function openExternalUrl(url: string): Promise<void> {
+  try {
+    await openUrl(url);
+  } catch {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
+/**
+ * Ctrl+クリック（macOSではCmd+クリック）でリンクを開きます。
+ * 通常クリックはカーソル移動のままにします。
+ */
+const linkClickHandler = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    if (!(event.ctrlKey || event.metaKey) || event.button !== 0) return false;
+    const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
+    if (position === null) return false;
+    const url = findLinkUrlAt(view.state, position);
+    if (!url) return false;
+    event.preventDefault();
+    void openExternalUrl(url);
+    return true;
+  },
+});
+
+/** 入力補助の拡張一式です。ライブ表示と一緒に有効化します。 */
+export function markdownInput(): Extension {
+  return [
+    // インデントの単位は半角スペース2つです（リストの入れ子に合わせます）。
+    indentUnit.of("  "),
+    Prec.highest(
+      keymap.of([
+        { key: "Mod-b", run: toggleBold, preventDefault: true },
+        { key: "Enter", run: continueList },
+        { key: "Tab", run: indentList },
+        { key: "Shift-Tab", run: outdentList },
+      ]),
+    ),
+    linkClickHandler,
+  ];
+}

@@ -9,6 +9,7 @@ import {
 } from "@codemirror/view";
 import { GFM, parser } from "@lezer/markdown";
 import type { SyntaxNode } from "@lezer/common";
+import { markdownInput } from "./markdownInput";
 
 /**
  * ライブ表示用のMarkdownパーサです。
@@ -306,6 +307,7 @@ const markdownLivePreviewPlugin = ViewPlugin.fromClass(
 export function markdownLivePreview(): Extension {
   return [
     markdownLanguage,
+    markdownInput(),
     markdownLivePreviewPlugin,
     EditorView.atomicRanges.of(
       (view) => view.plugin(markdownLivePreviewPlugin)?.atomicRanges ?? Decoration.none,
