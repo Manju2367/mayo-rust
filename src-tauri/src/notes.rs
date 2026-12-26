@@ -515,8 +515,8 @@ pub fn list_notes(app: AppHandle) -> Result<Vec<NoteSummary>, String> {
 /// Markdownライブ表示で見えている文字だけを取り出します。
 /// 一覧検索では、隠れている記号（見出しの#、太字の**、箇条書きや
 /// チェックボックスの記号、リンクのURL部分など）だけの一致を
-/// ヒットとして数えないために使います。番号リストの番号は表示される
-/// ため残し、描画しない記法（コードブロック・表・画像など）は
+/// ヒットとして数えないために使います。リスト記号は種類によらず
+/// 構造として除き、描画しない記法（コードブロック・表・画像など）は
 /// 生テキストのまま残します。
 fn markdown_visible_text(content: &str) -> String {
     let mut visible_lines = Vec::new();
@@ -588,11 +588,7 @@ fn markdown_visible_text(content: &str) -> String {
                 list_stack.pop();
             }
             list_stack.push((list.indent_len, list.marker_len));
-            visible_lines.push(format!(
-                "{}{}",
-                list.visible_marker,
-                visible_inline_markdown(&list.content)
-            ));
+            visible_lines.push(visible_inline_markdown(&list.content));
             continue;
         }
 
@@ -649,12 +645,11 @@ fn strip_heading_marker(line: &str) -> Option<String> {
 struct VisibleListLine {
     indent_len: usize,
     marker_len: usize,
-    visible_marker: String,
     content: String,
 }
 
-/// リスト行なら分解します。箇条書き・チェックボックスの記号は隠れ、
-/// 番号リストの番号は表示されるため visible_marker に残します。
+/// リスト行なら分解します。リスト記号は種類によらず構造として除き、
+/// 本文だけを残します。
 /// 「*」や「+」の箇条書きはライブ表示の対象外で生テキストのままのため、
 /// ここではリストとして扱いません。
 fn parse_visible_list_line(line: &str) -> Option<VisibleListLine> {
@@ -686,7 +681,6 @@ fn parse_visible_list_line(line: &str) -> Option<VisibleListLine> {
         return Some(VisibleListLine {
             indent_len,
             marker_len: line.len() - content.len(),
-            visible_marker: String::new(),
             content: content.to_owned(),
         });
     }
@@ -712,7 +706,6 @@ fn parse_visible_list_line(line: &str) -> Option<VisibleListLine> {
     Some(VisibleListLine {
         indent_len,
         marker_len: line.len() - content.len(),
-        visible_marker: format!("{}{} ", &rest[..digits], delimiter),
         content: content.to_owned(),
     })
 }
@@ -1287,7 +1280,7 @@ mod tests {
         let directory = test_directory("search-md-hidden");
         fs::write(
             directory.join("買い物.md"),
-            "# 買い物\n- 牛乳\n- [ ] 卵\n**太字**と[文字](https://example.com)",
+            "# 買い物\n- 牛乳\n- [ ] 卵\n1. 手順1\n**太字**と[文字](https://example.com)",
         )
         .unwrap();
         fs::write(directory.join("日記.txt"), "# 日記").unwrap();
@@ -1306,6 +1299,15 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        // 番号リストの番号も構造として対象外で、本文中の数字だけがヒットします。
+        let results = search_notes_in_directory(&directory, "1").unwrap();
+        assert_eq!(results.len(), 1);
+        let snippet = results[0].snippet.as_ref().unwrap();
+        let text: String = snippet
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect();
+        assert_eq!(text, "手順1");
         // 表示されている文字は従来通りヒットし、スニペットも表示文字だけになります。
         let results = search_notes_in_directory(&directory, "太字").unwrap();
         assert_eq!(results.len(), 1);

@@ -57,6 +57,9 @@ describe("findMatchesのMarkdown表示", () => {
     expect(findMatches(memo, "`", true)).toEqual([]);
     expect(findMatches(memo, "example.com", true)).toEqual([]);
     expect(findMatches(memo, "[ ]", true)).toEqual([]);
+    // 番号リストの番号も構造として対象外です。
+    expect(findMatches(memo, "1", true)).toEqual([]);
+    expect(findMatches(memo, "1.", true)).toEqual([]);
   });
 
   it("表示されている文字は従来通り一致する", () => {
@@ -64,8 +67,8 @@ describe("findMatchesのMarkdown表示", () => {
     expect(findMatches(memo, "太字", true)).toHaveLength(1);
     expect(findMatches(memo, "code", true)).toHaveLength(1);
     expect(findMatches(memo, "文字", true)).toHaveLength(1);
-    // 番号リストの番号は表示されるため対象です。
-    expect(findMatches(memo, "1.", true)).toHaveLength(1);
+    // 本文中の数字は従来通り対象です。
+    expect(findMatches("1. 手順1", "1", true)).toEqual([{ start: 5, end: 6 }]);
     // 本文中のハイフンは表示されるため対象です。
     expect(findMatches(memo, "-", true)).toHaveLength(1);
   });

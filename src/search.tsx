@@ -22,8 +22,8 @@ const skippedNodes = new Set([
  * Markdownライブ表示で隠れている範囲を返します。
  * 表示側（markdownLivePreview）が記号を隠す範囲と揃え、
  * 検索では表示されている文字だけを対象にするために使います。
- * 箇条書き・チェックボックスの記号は丸・部品に置き換わるため隠れた扱いで、
- * 番号リストの番号は表示されるため対象に含めます。
+ * リスト記号は種類によらず構造として扱い、番号リストの番号も
+ * 検索対象から外します。本文だけが対象です。
  */
 function hiddenMarkdownRanges(text: string): SearchMatch[] {
   const ranges: SearchMatch[] = [];
@@ -98,15 +98,7 @@ function hiddenMarkdownRanges(text: string): SearchMatch[] {
       const parsed = parseListLine(line.text);
       // 入力補助と同じ分解ができた行だけ、固定幅表示の対象になります。
       if (!parsed || line.from + parsed.indent.length !== listMark.from) continue;
-      if (parsed.kind === "ordered") {
-        // 番号は表示されるため、インデントと記号後ろの空白だけを隠します。
-        hide(line.from, line.from + parsed.indent.length);
-        const markerTextLength =
-          parsed.indent.length + (parsed.numberLength ?? 0) + (parsed.delimiter?.length ?? 0);
-        hide(line.from + markerTextLength, line.from + parsed.markerLength);
-      } else {
-        hide(line.from, line.from + parsed.markerLength);
-      }
+      hide(line.from, line.from + parsed.markerLength);
     }
   } while (cursor.next());
 
