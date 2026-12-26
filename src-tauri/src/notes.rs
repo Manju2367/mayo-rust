@@ -614,7 +614,7 @@ fn markdown_visible_text(content: &str) -> String {
 /// 続き行の位置に合うリスト文脈を探します（本文開始位置か、そこから4単位で深い位置）。
 fn find_continuation_context(stack: &[(usize, usize)], indent: usize) -> Option<usize> {
     stack.iter().rposition(|(_, content_indent)| {
-        indent >= *content_indent && (indent - content_indent) % 4 == 0
+        indent >= *content_indent && (indent - content_indent).is_multiple_of(4)
     })
 }
 
@@ -655,7 +655,7 @@ struct VisibleListLine {
 
 /// リスト行なら分解します。箇条書き・チェックボックスの記号は隠れ、
 /// 番号リストの番号は表示されるため visible_marker に残します。
-/// * や + の箇条書きはライブ表示の対象外で生テキストのままのため、
+/// 「*」や「+」の箇条書きはライブ表示の対象外で生テキストのままのため、
 /// ここではリストとして扱いません。
 fn parse_visible_list_line(line: &str) -> Option<VisibleListLine> {
     let indent_len = line.chars().take_while(|c| *c == ' ' || *c == '\t').count();
@@ -675,7 +675,7 @@ fn parse_visible_list_line(line: &str) -> Option<VisibleListLine> {
             if let Some(after_task) = content.strip_prefix(marker) {
                 let task_spaces = after_task
                     .chars()
-                    .take_while(|c| *c == ' ' || c == '\t')
+                    .take_while(|c| *c == ' ' || *c == '\t')
                     .count();
                 if task_spaces > 0 {
                     content = &after_task[task_spaces..];
