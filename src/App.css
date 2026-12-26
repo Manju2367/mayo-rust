@@ -207,15 +207,20 @@ html[data-theme="dark"] .memo-search-icon {
 
 /* 選択範囲の色はMemoEditor側のEditorView.themeで指定します。 */
 
+/*
+ * 検索ハイライトです。文字色を反転させ、リンク色と混ざらないようにします。
+ * 下線はリンク自体の下線と干渉するため足しません。未フォーカス時も
+ * 見分けられるよう、背景はaccent-mutedより少し濃くします。
+ */
 .memo-search-highlight {
   border-radius: var(--radius-inner);
-  background-color: var(--color-accent-muted);
-  color: var(--color-text-primary);
+  background-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-accent-muted));
+  color: var(--color-background-card);
 }
 
 .memo-search-highlight-active {
   background-color: var(--color-accent);
-  color: var(--color-background-card);
+  color: var(--color-on-accent);
 }
 
 .note-list-panel {
@@ -492,4 +497,10 @@ html[data-theme="dark"] .memo-search-icon {
   vertical-align: middle;
   background-color: var(--color-accent-muted);
   color: var(--color-text-accent);
+}
+
+/* ヘッダーのMD/TXTラベルです。MDは一覧と同じアクセント系の色にします。 */
+.memo-format-badge {
+  margin-inline-start: 0;
+  flex: none;
 }

@@ -512,6 +512,267 @@ pub fn list_notes(app: AppHandle) -> Result<Vec<NoteSummary>, String> {
     Ok(notes)
 }
 
+/// Markdownライブ表示で見えている文字だけを取り出します。
+/// 一覧検索では、隠れている記号（見出しの#、太字の**、箇条書きや
+/// チェックボックスの記号、リンクのURL部分など）だけの一致を
+/// ヒットとして数えないために使います。リスト記号は種類によらず
+/// 構造として除き、描画しない記法（コードブロック・表・画像など）は
+/// 生テキストのまま残します。
+fn markdown_visible_text(content: &str) -> String {
+    let mut visible_lines = Vec::new();
+    // 続き行判定のためのリスト文脈です（行頭インデント長、本文開始位置）。
+    let mut list_stack: Vec<(usize, usize)> = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        // コードブロックの中身は生テキストのまま表示されます。
+        if let Some((fence_char, fence_len)) = fence {
+            visible_lines.push(line.to_owned());
+            let closing = trimmed.chars().take_while(|c| *c == fence_char).count();
+            if closing >= fence_len && trimmed[closing..].trim().is_empty() {
+                fence = None;
+            }
+            continue;
+        }
+        let fence_char = trimmed.chars().next().filter(|c| *c == '`' || *c == '~');
+        if let Some(fence_char) = fence_char {
+            let fence_len = trimmed.chars().take_while(|c| *c == fence_char).count();
+            if fence_len >= 3 && line.len() - trimmed.len() <= 3 {
+                fence = Some((fence_char, fence_len));
+                visible_lines.push(line.to_owned());
+                list_stack.clear();
+                continue;
+            }
+        }
+        // 表・HTMLは描画しないため生テキストのままにします。
+        if trimmed.starts_with('|') || trimmed.starts_with('<') {
+            visible_lines.push(line.to_owned());
+            list_stack.clear();
+            continue;
+        }
+
+        if line.trim().is_empty() {
+            // 空の続き行（スペースだけ）も続き行として扱い、インデントを除きます。
+            let indent = line.chars().take_while(|c| *c == ' ').count();
+            let is_continuation = indent > 0
+                && line[indent..].chars().all(|c| c == ' ' || c == '\t')
+                && find_continuation_context(&list_stack, indent).is_some();
+            if !is_continuation {
+                list_stack.clear();
+            }
+            visible_lines.push(if is_continuation {
+                line[indent..].to_owned()
+            } else {
+                line.to_owned()
+            });
+            continue;
+        }
+
+        if let Some(visible) = strip_heading_marker(line) {
+            visible_lines.push(visible_inline_markdown(&visible));
+            list_stack.clear();
+            continue;
+        }
+
+        if let Some(list) = parse_visible_list_line(line) {
+            // 文脈のない深いインデントはコードブロックとして生テキストにします。
+            if list.indent_len >= 4 && list_stack.is_empty() {
+                visible_lines.push(line.to_owned());
+                continue;
+            }
+            while list_stack
+                .last()
+                .is_some_and(|(indent_len, _)| *indent_len >= list.indent_len)
+            {
+                list_stack.pop();
+            }
+            list_stack.push((list.indent_len, list.marker_len));
+            visible_lines.push(visible_inline_markdown(&list.content));
+            continue;
+        }
+
+        let indent = line.chars().take_while(|c| *c == ' ').count();
+        if indent > 0
+            && let Some(context_index) = find_continuation_context(&list_stack, indent)
+        {
+            list_stack.truncate(context_index + 1);
+            visible_lines.push(visible_inline_markdown(&line[indent..]));
+            continue;
+        }
+
+        list_stack.clear();
+        visible_lines.push(visible_inline_markdown(line));
+    }
+    visible_lines.join("\n")
+}
+
+/// 続き行の位置に合うリスト文脈を探します（本文開始位置か、そこから4単位で深い位置）。
+fn find_continuation_context(stack: &[(usize, usize)], indent: usize) -> Option<usize> {
+    stack.iter().rposition(|(_, content_indent)| {
+        indent >= *content_indent && (indent - content_indent).is_multiple_of(4)
+    })
+}
+
+/// 見出し記号と前後の空白を除きます。見出しでなければNoneを返します。
+fn strip_heading_marker(line: &str) -> Option<String> {
+    let indent = line.chars().take_while(|c| *c == ' ').count();
+    if indent > 3 {
+        return None;
+    }
+    let rest = &line[indent..];
+    let marks = rest.chars().take_while(|c| *c == '#').count();
+    if !(1..=6).contains(&marks) {
+        return None;
+    }
+    let after = &rest[marks..];
+    if !after.is_empty() && !after.starts_with([' ', '\t']) {
+        return None;
+    }
+    let mut text = after.trim_start_matches([' ', '\t']).to_owned();
+    // 閉じ記号（空白の後ろの#の連続）も隠れています。
+    let closing = text.chars().rev().take_while(|c| *c == '#').count();
+    if closing > 0 && closing < text.len() {
+        let before = &text[..text.len() - closing];
+        if before.ends_with([' ', '\t']) {
+            text = before.trim_end_matches([' ', '\t']).to_owned();
+        }
+    }
+    Some(text)
+}
+
+/// 表示テキスト化のためのリスト行の分解です。
+struct VisibleListLine {
+    indent_len: usize,
+    marker_len: usize,
+    content: String,
+}
+
+/// リスト行なら分解します。リスト記号は種類によらず構造として除き、
+/// 本文だけを残します。
+/// 「*」や「+」の箇条書きはライブ表示の対象外で生テキストのままのため、
+/// ここではリストとして扱いません。
+fn parse_visible_list_line(line: &str) -> Option<VisibleListLine> {
+    let indent_len = line.chars().take_while(|c| *c == ' ' || *c == '\t').count();
+    let rest = &line[indent_len..];
+
+    if let Some(after_bullet) = rest.strip_prefix('-') {
+        let spaces = after_bullet
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .count();
+        if spaces == 0 {
+            return None;
+        }
+        let mut content = &after_bullet[spaces..];
+        // チェックボックス（[ ] / [x] / [] の後に空白）も隠れています。
+        for marker in ["[ ]", "[x]", "[X]", "[]"] {
+            if let Some(after_task) = content.strip_prefix(marker) {
+                let task_spaces = after_task
+                    .chars()
+                    .take_while(|c| *c == ' ' || *c == '\t')
+                    .count();
+                if task_spaces > 0 {
+                    content = &after_task[task_spaces..];
+                }
+                break;
+            }
+        }
+        return Some(VisibleListLine {
+            indent_len,
+            marker_len: line.len() - content.len(),
+            content: content.to_owned(),
+        });
+    }
+
+    let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+    if digits == 0 {
+        return None;
+    }
+    let after_digits = &rest[digits..];
+    let delimiter = after_digits
+        .chars()
+        .next()
+        .filter(|c| *c == '.' || *c == ')')?;
+    let after_delimiter = &after_digits[delimiter.len_utf8()..];
+    let spaces = after_delimiter
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .count();
+    if spaces == 0 {
+        return None;
+    }
+    let content = &after_delimiter[spaces..];
+    Some(VisibleListLine {
+        indent_len,
+        marker_len: line.len() - content.len(),
+        content: content.to_owned(),
+    })
+}
+
+/// 太字・インラインコード・リンクの記号を除き、表示文字だけを残します。
+/// 画像・自動リンクは描画しないため生テキストのままにし、
+/// コードの中身は記号として解釈しません。
+fn visible_inline_markdown(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        // 画像 ![文字](URL) は生テキストのまま表示されます。
+        if rest.starts_with("![")
+            && let Some(close) = rest.find("](")
+            && let Some(end) = rest[close + 2..].find(')')
+        {
+            let whole = &rest[..close + 2 + end + 1];
+            result.push_str(whole);
+            rest = &rest[whole.len()..];
+            continue;
+        }
+        // 自動リンク <https://...> も生テキストのままです。
+        if rest.starts_with('<')
+            && let Some(end) = rest.find('>')
+            && rest[1..end].contains("://")
+        {
+            result.push_str(&rest[..=end]);
+            rest = &rest[end + 1..];
+            continue;
+        }
+        // リンク [文字](URL) は表示文字だけを残します。
+        if let Some(after_open) = rest.strip_prefix('[')
+            && let Some(close) = after_open.find("](")
+            && let Some(end) = after_open[close + 2..].find(')')
+        {
+            result.push_str(&visible_inline_markdown(&after_open[..close]));
+            rest = &after_open[close + 2 + end + 1..];
+            continue;
+        }
+        // 太字 **文字** は中身だけを残します（__ は生テキストのまま）。
+        if let Some(after_open) = rest.strip_prefix("**")
+            && let Some(close) = after_open.find("**")
+            && close > 0
+        {
+            result.push_str(&visible_inline_markdown(&after_open[..close]));
+            rest = &after_open[close + 2..];
+            continue;
+        }
+        // インラインコードは中身だけを残し、中の記号は解釈しません。
+        if rest.starts_with('`') {
+            let ticks = rest.chars().take_while(|c| *c == '`').count();
+            let fence = "`".repeat(ticks);
+            if let Some(close) = rest[ticks..].find(&fence)
+                && close > 0
+            {
+                result.push_str(&rest[ticks..ticks + close]);
+                rest = &rest[ticks + close + ticks..];
+                continue;
+            }
+        }
+        let character = rest.chars().next().unwrap();
+        result.push(character);
+        rest = &rest[character.len_utf8()..];
+    }
+    result
+}
+
 /// 検索語を半角・全角スペース区切りで分け、小文字化して返します。
 fn search_terms(query: &str) -> Vec<Vec<char>> {
     query
@@ -644,7 +905,13 @@ fn search_notes_in_directory(
         };
 
         let title_chars: Vec<char> = filename.chars().collect();
-        let content_chars: Vec<char> = content.chars().collect();
+        // .mdではライブ表示で見えている文字だけを検索対象にします。
+        let searchable_content = if filename.to_ascii_lowercase().ends_with(".md") {
+            markdown_visible_text(&content)
+        } else {
+            content.clone()
+        };
+        let content_chars: Vec<char> = searchable_content.chars().collect();
         let matches_all = terms.iter().all(|term| {
             find_term(&title_chars, term, 0).is_some()
                 || find_term(&content_chars, term, 0).is_some()
@@ -660,7 +927,7 @@ fn search_notes_in_directory(
         let snippet = if title_matches {
             None
         } else {
-            build_snippet(&content, &terms)
+            build_snippet(&searchable_content, &terms)
         };
 
         let updated_at = entry
@@ -1005,6 +1272,51 @@ mod tests {
         let filename =
             save_note_as_new_in_directory(&directory, "- [ ] 買い物\n牛乳", None, "md").unwrap();
         assert_eq!(filename, "買い物.md");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn search_md_ignores_hidden_markers() {
+        let directory = test_directory("search-md-hidden");
+        fs::write(
+            directory.join("買い物.md"),
+            "# 買い物\n- 牛乳\n- [ ] 卵\n1. 手順1\n**太字**と[文字](https://example.com)",
+        )
+        .unwrap();
+        fs::write(directory.join("日記.txt"), "# 日記").unwrap();
+
+        // 隠れた記号だけの一致は.mdではヒットしません（.txtは従来通り）。
+        let results = search_notes_in_directory(&directory, "#").unwrap();
+        let filenames: Vec<&str> = results.iter().map(|r| r.filename.as_str()).collect();
+        assert_eq!(filenames, vec!["日記.txt"]);
+        assert!(
+            search_notes_in_directory(&directory, "**")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            search_notes_in_directory(&directory, "example.com")
+                .unwrap()
+                .is_empty()
+        );
+        // 番号リストの番号も構造として対象外で、本文中の数字だけがヒットします。
+        let results = search_notes_in_directory(&directory, "1").unwrap();
+        assert_eq!(results.len(), 1);
+        let snippet = results[0].snippet.as_ref().unwrap();
+        let text: String = snippet
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect();
+        assert_eq!(text, "手順1");
+        // 表示されている文字は従来通りヒットし、スニペットも表示文字だけになります。
+        let results = search_notes_in_directory(&directory, "太字").unwrap();
+        assert_eq!(results.len(), 1);
+        let snippet = results[0].snippet.as_ref().unwrap();
+        let text: String = snippet
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect();
+        assert_eq!(text, "太字と文字");
         fs::remove_dir_all(directory).unwrap();
     }
 

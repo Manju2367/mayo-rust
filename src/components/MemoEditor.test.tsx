@@ -167,6 +167,32 @@ describe("MemoEditor", () => {
     expect(onChange).toHaveBeenLastCalledWith("# 見出し\n- [x] 未完\n本文");
   });
 
+  it("検索ハイライトがインラインコードやリンクの装飾を分割しない", () => {
+    const { container } = render(
+      <MemoEditor
+        value={"前置き\n`abcdef`と[リンク文字](https://example.com)"}
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[
+          { start: 6, end: 8 },
+          { start: 15, end: 17 },
+        ]}
+        activeSearchMatchIndex={0}
+        markdown={true}
+      />,
+    );
+
+    const code = container.querySelectorAll(".memo-md-code");
+    expect(code).toHaveLength(1);
+    expect(code[0].textContent).toBe("abcdef");
+    expect(code[0].querySelector(".memo-search-highlight")?.textContent).toBe("bc");
+
+    const link = container.querySelectorAll(".memo-md-link");
+    expect(link).toHaveLength(1);
+    expect(link[0].textContent).toBe("リンク文字");
+    expect(link[0].querySelector(".memo-search-highlight")?.textContent).toBe("ンク");
+  });
+
   it("markdown無効時は記号がそのまま表示される", () => {
     const { container } = render(
       <MemoEditor

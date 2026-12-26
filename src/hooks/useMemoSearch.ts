@@ -11,7 +11,7 @@ interface MemoSearchRefs {
  * フォーカス移動、置換操作）をまとめたフックです。
  * エディタ側のrefは呼び出し側から渡してもらいます。
  */
-export function useMemoSearch(memo: string, { editor }: MemoSearchRefs) {
+export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: MemoSearchRefs) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isReplaceOpen, setIsReplaceOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -30,7 +30,10 @@ export function useMemoSearch(memo: string, { editor }: MemoSearchRefs) {
   const selectOnOpenRef = useRef(true);
   const isReplaceOpenRef = useRef(isReplaceOpen);
 
-  const matches = useMemo(() => findMatches(memo, searchQuery), [memo, searchQuery]);
+  const matches = useMemo(
+    () => findMatches(memo, searchQuery, isMarkdown),
+    [memo, searchQuery, isMarkdown],
+  );
   const selectedMatchIndex = matches.length === 0 ? 0 : activeMatchIndex % matches.length;
   isSearchOpenRef.current = isSearchOpen;
   isReplaceOpenRef.current = isReplaceOpen;
@@ -58,9 +61,15 @@ export function useMemoSearch(memo: string, { editor }: MemoSearchRefs) {
    * 本文に一致する最初の語だけを使い、なければ開きません。
    * フォーカスは検索欄に当てますが、全選択はしません。
    */
-  function openSearchWithQuery(query: string, content: string): boolean {
+  function openSearchWithQuery(
+    query: string,
+    content: string,
+    contentIsMarkdown: boolean,
+  ): boolean {
     const terms = query.split(/\s+/u).filter((term) => term !== "");
-    const term = terms.find((candidate) => findMatches(content, candidate).length > 0);
+    const term = terms.find(
+      (candidate) => findMatches(content, candidate, contentIsMarkdown).length > 0,
+    );
     if (!term) return false;
     selectOnOpenRef.current = false;
     setSearchQuery(term);
@@ -122,7 +131,7 @@ export function useMemoSearch(memo: string, { editor }: MemoSearchRefs) {
     if (!match) return;
     if (!insertMemoText(match.start, match.end, replaceText)) return;
     const nextMemo = `${memo.slice(0, match.start)}${replaceText}${memo.slice(match.end)}`;
-    const nextMatches = findMatches(nextMemo, searchQuery);
+    const nextMatches = findMatches(nextMemo, searchQuery, isMarkdown);
     const nextMatch = matches[selectedMatchIndex + 1];
     const nextMatchStart = nextMatch
       ? nextMatch.start + replaceText.length - (match.end - match.start)
@@ -134,8 +143,12 @@ export function useMemoSearch(memo: string, { editor }: MemoSearchRefs) {
   /** すべての一致を置換後の文字列へ置き換えます（空文字なら削除）。 */
   function replaceAllMatches() {
     if (matches.length === 0) return;
-    const escapedQuery = searchQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const nextMemo = memo.replace(new RegExp(escapedQuery, "giu"), () => replaceText);
+    // 隠れたMarkdown記号に触れる一致はmatchesに入っていないため、
+    // 一致範囲だけを後ろから置き換えて記号を壊さないようにします。
+    let nextMemo = memo;
+    for (const match of [...matches].reverse()) {
+      nextMemo = `${nextMemo.slice(0, match.start)}${replaceText}${nextMemo.slice(match.end)}`;
+    }
     if (!insertMemoText(0, memo.length, nextMemo)) return;
     setActiveMatchIndex(0);
   }

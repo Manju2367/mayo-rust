@@ -133,10 +133,13 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
         ...historyKeymap,
       ]),
       placeholderCompartmentRef.current.of(placeholder(placeholderRef.current)),
+      // 検索ハイライトをMarkdown装飾より前に置き、コードやリンクの
+      // 装飾が外側になるようにします。逆だと一致箇所で装飾が分割され、
+      // インラインコードの余白が断片ごとに付いて切り離されて見えます。
+      searchHighlightField,
       markdownCompartmentRef.current.of(
         markdownRef.current ? markdownLivePreview(notifyHoverLinkUrl) : [],
       ),
-      searchHighlightField,
       EditorView.contentAttributes.of({
         "aria-label": "メモの内容",
         spellcheck: "false",

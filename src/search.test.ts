@@ -40,3 +40,52 @@ describe("findMatches", () => {
     expect(findMatches("メモ本文", "買い物")).toEqual([]);
   });
 });
+
+describe("findMatchesのMarkdown表示", () => {
+  const memo = [
+    "# 買い物",
+    "- 牛乳",
+    "- [ ] 卵",
+    "1. 手順",
+    "**太字**と`code`と[文字](https://example.com)",
+    "通常の-ハイフン",
+  ].join("\n");
+
+  it("隠れた記号だけの一致は数えない", () => {
+    expect(findMatches(memo, "#", true)).toEqual([]);
+    expect(findMatches(memo, "**", true)).toEqual([]);
+    expect(findMatches(memo, "`", true)).toEqual([]);
+    expect(findMatches(memo, "example.com", true)).toEqual([]);
+    expect(findMatches(memo, "[ ]", true)).toEqual([]);
+    // 番号リストの番号も構造として対象外です。
+    expect(findMatches(memo, "1", true)).toEqual([]);
+    expect(findMatches(memo, "1.", true)).toEqual([]);
+  });
+
+  it("表示されている文字は従来通り一致する", () => {
+    expect(findMatches(memo, "買い物", true)).toHaveLength(1);
+    expect(findMatches(memo, "太字", true)).toHaveLength(1);
+    expect(findMatches(memo, "code", true)).toHaveLength(1);
+    expect(findMatches(memo, "文字", true)).toHaveLength(1);
+    // 本文中の数字は従来通り対象です。
+    expect(findMatches("1. 手順1", "1", true)).toEqual([{ start: 5, end: 6 }]);
+    // 本文中のハイフンは表示されるため対象です。
+    expect(findMatches(memo, "-", true)).toHaveLength(1);
+  });
+
+  it("記号と本文にまたがる一致は数えない", () => {
+    expect(findMatches(memo, "**太字", true)).toEqual([]);
+    expect(findMatches(memo, "# 買い物", true)).toEqual([]);
+  });
+
+  it("Markdownでなければ生テキスト全体が対象", () => {
+    expect(findMatches(memo, "#")).toHaveLength(1);
+    expect(findMatches(memo, "example.com")).toHaveLength(1);
+  });
+
+  it("描画しない記法は生テキストのまま対象", () => {
+    const raw = "```\n# コード\n```\n__太字__";
+    expect(findMatches(raw, "#", true)).toHaveLength(1);
+    expect(findMatches(raw, "__", true)).toHaveLength(2);
+  });
+});
