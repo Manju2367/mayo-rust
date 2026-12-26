@@ -2,6 +2,7 @@ import { EditorSelection, EditorState } from "@codemirror/state";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { describe, expect, it } from "vitest";
 import { buildMarkdownDecorations, markdownLivePreview } from "./markdownLivePreview";
+import { analyzeListLines } from "./markdownInput";
 
 interface CollectedDecoration {
   from: number;
@@ -298,6 +299,40 @@ describe("markdownLivePreviewの装飾", () => {
     const doc = "- 項目\n\n  空行の後\n    ただの字下げ\n本文";
     const { collected } = decorationsAt(doc, doc.length);
     expect(collected.some((d) => d.className === "memo-md-continuation-line")).toBe(false);
+  });
+
+  it("続き行の表示判定は入力側の判定と一致する", () => {
+    // 入力側と表示側で判定を共有しているため、装飾される続き行と
+    // analyzeListLinesが続き行とする行は常に同じです。
+    const continuationLines = (doc: string) => {
+      const state = EditorState.create({ doc });
+      const judged = analyzeListLines(state.doc)
+        .filter((line) => line.continuation !== null)
+        .map((line) => line.lineNumber);
+      const decorated = decorationsAt(doc, doc.length)
+        .collected.filter((d) => d.className === "memo-md-continuation-line")
+        .map((d) => doc.slice(0, d.from).split("\n").length);
+      return { judged, decorated };
+    };
+    const cases: [string, number[]][] = [
+      // 空の続き行と、その後ろの続き行。
+      ["- 項目\n  \n  続き\n本文", [2, 3]],
+      // 続き行でない字下げ行を挟むと文脈が閉じます。
+      ["- 項目\n    字下げ\n  続きのつもり\n本文", []],
+      // 親の続き行で入れ子の文脈が閉じます。
+      ["- 親\n    - 子\n  親の続き\n      子の続きのつもり\n本文", [3]],
+      // 別種類の項目で前の番号リストの文脈が閉じます。
+      ["1. 項目\n- 箇条\n   続きのつもり\n本文", []],
+      // 入れ子を挟んだ親の続き行と、子の続き行。
+      ["- 親\n    - 子\n      子の続き\n  親の続き\n本文", [3, 4]],
+      // 続き行スペースの後ろのタブは続き行のままです。
+      ["- 項目\n  \t\n本文", [2]],
+    ];
+    for (const [doc, expected] of cases) {
+      const { judged, decorated } = continuationLines(doc);
+      expect(judged).toEqual(expected);
+      expect(decorated).toEqual(expected);
+    }
   });
 
   it("隠れた記号はatomicRangesに入る", () => {

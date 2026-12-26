@@ -1,4 +1,11 @@
-import { EditorSelection, Prec, type EditorState, type Extension } from "@codemirror/state";
+import {
+  EditorSelection,
+  EditorState,
+  Prec,
+  type Extension,
+  type Text,
+  type Transaction,
+} from "@codemirror/state";
 import { ensureSyntaxTree, indentUnit } from "@codemirror/language";
 import { EditorView, ViewPlugin, keymap, type Command } from "@codemirror/view";
 import { indentLess, indentMore } from "@codemirror/commands";
@@ -7,21 +14,34 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 /**
  * .mdメモの入力補助です。Ctrl+Bの太字トグル、リストの自動継続、
  * Shift+Enterの続き行、Backspaceでのリスト解除、Tab / Shift+Tabの
- * インデント、Ctrl+クリックでリンクを開く挙動をまとめます。
+ * インデント、番号リストの再ナンバリング、Ctrl+クリックでリンクを
+ * 開く挙動をまとめます。
  * ライブ表示と一緒に有効化するため、.txtメモの挙動には影響しません。
  */
+
+/**
+ * 1か所の本文変更です。CodeMirrorのChangeSpecのうち、
+ * このファイルで使う単純な形だけを表します。
+ */
+interface TextChange {
+  from: number;
+  to?: number;
+  insert?: string;
+}
 
 /** インデント1段分のスペース数です。 */
 export const LIST_INDENT_SPACES = 4;
 
 /** リスト行の行頭記号を分解したものです。 */
-interface ListLine {
+export interface ListLine {
   /** 行頭のインデント（空白またはタブ）。 */
   indent: string;
   /** 記号の種類です。 */
   kind: "bullet" | "ordered" | "task";
   /** 番号リストの現在の番号です。 */
   number?: number;
+  /** 番号リストの番号部分の文字数です（先行ゼロも含みます）。 */
+  numberLength?: number;
   /** 番号の後ろの区切り文字（. か )）です。 */
   delimiter?: string;
   /** 行頭記号と後続の空白までの長さです。 */
@@ -50,6 +70,7 @@ export function parseListLine(text: string): ListLine | null {
     indent,
     kind: "ordered",
     number: Number(number),
+    numberLength: number.length,
     delimiter,
     markerLength: indent.length + number.length + delimiter.length + orderedSpace.length,
     content,
@@ -63,37 +84,156 @@ function nextListMarker(list: ListLine): string {
   return `${list.indent}- `;
 }
 
+/** 行頭インデントを表示上の入れ子段数に直します（タブは1段）。 */
+export function listIndentLevel(indent: string): number {
+  let width = 0;
+  for (const char of indent) width += char === "\t" ? LIST_INDENT_SPACES : 1;
+  return Math.round(width / LIST_INDENT_SPACES);
+}
+
+/** 続き行の判定結果です。 */
+export interface ContinuationLineInfo {
+  /** 親リスト項目の行番号です。 */
+  parentLineNumber: number;
+  /** 行頭の半角スペースの数です（親項目の本文開始位置と一致します）。 */
+  indentLength: number;
+  /** 親項目の入れ子段数です。表示の左余白に使います。 */
+  level: number;
+}
+
+/** 1行分のリスト判定です。入力補助とライブ表示で共有します。 */
+export interface AnalyzedListLine {
+  /** 行番号です（1始まり）。 */
+  lineNumber: number;
+  /** リスト項目ならその分解、そうでなければnullです。 */
+  list: ListLine | null;
+  /** 続き行ならその判定、そうでなければnullです。 */
+  continuation: ContinuationLineInfo | null;
+}
+
 /**
- * 続き行の親リスト項目を探します。
- * 続き行かどうかは、上の行をたどって本文開始位置が一致する
- * リスト項目があるかで判定します。入れ子の項目を挟んで
- * 親項目の続き行になる場合があるため、一致しない項目は読み飛ばします。
- * 空行や字下げのない行を挟んだ場合は続き行ではありません。
+ * 全行について、リスト項目か続き行かを判定します。
+ * 入力側と表示側で判定がずれないよう、この1か所だけが判定を持ちます。
+ *
+ * 続き行は、まだ閉じていないリスト項目のうち、本文開始位置
+ * （インデント＋記号幅）が行頭の半角スペース数と一致する項目の
+ * 続き行として判定します。入れ子の項目を挟んで親項目の続き行に
+ * なる場合は、親項目の文脈が残っているため判定できます。
+ * 一方、浅い項目・別種類の項目・親項目の続き行などで閉じた
+ * 深い項目の文脈は捨てるため、その項目の本文開始位置に合わせた
+ * 行は続き行になりません。空行（続き行スペースだけの行を除く）や
+ * 続き行でない字下げ行・通常行を挟んだ場合も文脈は閉じます。
+ * 空の続き行の後ろの続き行は、文脈が残っているため続き行です。
+ *
  * 続き行のインデントはShift+Enterが入れる半角スペースだけを対象にします。
  * タブも数えると、例えば箇条書きの下でタブを2回打った行が
  * 本文開始位置（2文字）と一致して続き行と誤判定され、
  * 表示装飾でタブが隠れてカーソルが進まないように見えます。
+ * 空の続き行スペースの後ろにタブがある行は続き行のままで、
+ * 隠れるのは続き行スペースだけです。
  */
-function findContinuationParent(
-  state: EditorState,
-  lineNumber: number,
-): { indentLength: number; parent: ListLine } | null {
-  const line = state.doc.line(lineNumber);
-  if (parseListLine(line.text)) return null;
-  const indentLength = /^ +/.exec(line.text)?.[0].length ?? 0;
-  if (indentLength === 0) return null;
-  for (let number = lineNumber - 1; number >= 1; number -= 1) {
-    const above = state.doc.line(number);
-    if (above.text.trim() === "") return null;
-    const aboveList = parseListLine(above.text);
-    if (aboveList) {
-      if (aboveList.markerLength === indentLength) return { indentLength, parent: aboveList };
+export function analyzeListLines(doc: Text): AnalyzedListLine[] {
+  interface ListContext {
+    lineNumber: number;
+    /** 行頭インデントの文字数です。 */
+    indentLength: number;
+    /** 本文開始位置（インデント＋記号幅）です。 */
+    contentIndent: number;
+    level: number;
+  }
+  const analyzed: AnalyzedListLine[] = [];
+  const stack: ListContext[] = [];
+
+  /** 本文開始位置が一致する、最も深い（最後に開いた）文脈を探します。 */
+  function findContext(indentLength: number): number {
+    for (let index = stack.length - 1; index >= 0; index -= 1) {
+      if (stack[index].contentIndent === indentLength) return index;
+    }
+    return -1;
+  }
+
+  for (let lineNumber = 1; lineNumber <= doc.lines; lineNumber += 1) {
+    const line = doc.line(lineNumber);
+    if (line.text.trim() === "") {
+      // Shift+Enter直後の空の続き行（スペースだけの行）も続き行です。
+      // 空行として扱うと、入力を始めるまで行頭スペースがそのまま
+      // 表示されて本文位置がずれます。続き行スペースの後ろにTabを
+      // 打った行も同じで、装飾を外すと左余白が消えた分とタブ幅が
+      // 相殺し、カーソルがほとんど進まないように見えます。
+      const indent = /^( +)[\t ]*$/.exec(line.text)?.[1] ?? "";
+      const contextIndex = indent.length === 0 ? -1 : findContext(indent.length);
+      if (contextIndex === -1) {
+        stack.length = 0;
+        analyzed.push({ lineNumber, list: null, continuation: null });
+        continue;
+      }
+      const context = stack[contextIndex];
+      // 続き行より深い項目の文脈は終わったものとして捨てます。
+      stack.length = contextIndex + 1;
+      analyzed.push({
+        lineNumber,
+        list: null,
+        continuation: {
+          parentLineNumber: context.lineNumber,
+          indentLength: indent.length,
+          level: context.level,
+        },
+      });
       continue;
     }
-    const aboveIndentLength = /^ +/.exec(above.text)?.[0].length ?? 0;
-    if (aboveIndentLength === 0) return null;
+
+    const list = parseListLine(line.text);
+    if (list) {
+      while (stack.length > 0 && stack[stack.length - 1].indentLength >= list.indent.length) {
+        stack.pop();
+      }
+      stack.push({
+        lineNumber,
+        indentLength: list.indent.length,
+        contentIndent: list.markerLength,
+        level: listIndentLevel(list.indent),
+      });
+      analyzed.push({ lineNumber, list, continuation: null });
+      continue;
+    }
+
+    const indentLength = /^ +/.exec(line.text)?.[0].length ?? 0;
+    const contextIndex = indentLength === 0 ? -1 : findContext(indentLength);
+    if (contextIndex === -1) {
+      stack.length = 0;
+      analyzed.push({ lineNumber, list: null, continuation: null });
+      continue;
+    }
+    const context = stack[contextIndex];
+    stack.length = contextIndex + 1;
+    analyzed.push({
+      lineNumber,
+      list: null,
+      continuation: {
+        parentLineNumber: context.lineNumber,
+        indentLength,
+        level: context.level,
+      },
+    });
   }
-  return null;
+  return analyzed;
+}
+
+/** 続き行の親リスト項目を返します。判定上、親は必ずリスト項目です。 */
+function continuationParent(
+  analyzed: AnalyzedListLine[],
+  continuation: ContinuationLineInfo,
+): ListLine {
+  const parent = analyzed[continuation.parentLineNumber - 1]?.list;
+  if (!parent) throw new Error("続き行の親リスト項目が見つかりません");
+  return parent;
+}
+
+/** 指定した項目に属する続き行の行番号を、出現順に返します。 */
+function continuationLineNumbers(analyzed: AnalyzedListLine[], parentLineNumber: number): number[] {
+  return analyzed
+    .filter((line) => line.continuation?.parentLineNumber === parentLineNumber)
+    .map((line) => line.lineNumber);
 }
 
 /**
@@ -111,9 +251,10 @@ export const continueList: Command = (view) => {
   const range = state.selection.main;
   if (!range.empty) return false;
   const line = state.doc.lineAt(range.from);
-  const list = parseListLine(line.text);
+  const analyzed = analyzeListLines(state.doc);
+  const list = analyzed[line.number - 1].list;
   if (!list) {
-    const continuation = findContinuationParent(state, line.number);
+    const continuation = analyzed[line.number - 1].continuation;
     if (!continuation) return false;
     if (range.from < line.from + continuation.indentLength) return false;
     if (line.text.trim() === "") {
@@ -124,7 +265,7 @@ export const continueList: Command = (view) => {
         scrollIntoView: true,
       });
     } else {
-      const marker = nextListMarker(continuation.parent);
+      const marker = nextListMarker(continuationParent(analyzed, continuation));
       const insert = `\n${marker}`;
       view.dispatch({
         changes: { from: range.from, insert },
@@ -170,15 +311,11 @@ export const continueList: Command = (view) => {
  * 続き行の行頭に入れるスペースを返します。
  * リスト項目の行では本文開始位置（インデント＋記号幅）に合わせ、
  * 既に続き行にいる場合はそのインデントを引き継ぎます。
- * 続き行かどうかは、上の行をたどって本文開始位置が一致する
- * リスト項目があるかで判定します。対象でなければnullです。
+ * 対象でなければnullです。
  */
-function continuationIndent(state: EditorState, lineNumber: number): string | null {
-  const line = state.doc.line(lineNumber);
-  const list = parseListLine(line.text);
+function continuationIndent(analyzed: AnalyzedListLine[], lineNumber: number): string | null {
+  const { list, continuation } = analyzed[lineNumber - 1];
   if (list) return " ".repeat(list.markerLength);
-
-  const continuation = findContinuationParent(state, lineNumber);
   return continuation ? " ".repeat(continuation.indentLength) : null;
 }
 
@@ -190,10 +327,11 @@ export const insertListContinuation: Command = (view) => {
   const { state } = view;
   const range = state.selection.main;
   const line = state.doc.lineAt(range.from);
-  const list = parseListLine(line.text);
+  const analyzed = analyzeListLines(state.doc);
+  const list = analyzed[line.number - 1].list;
   const indent =
     range.empty && (!list || range.from >= line.from + list.markerLength)
-      ? continuationIndent(state, line.number)
+      ? continuationIndent(analyzed, line.number)
       : null;
   const insert = indent === null ? "\n" : `\n${indent}`;
   view.dispatch({
@@ -205,25 +343,58 @@ export const insertListContinuation: Command = (view) => {
 };
 
 /**
- * Backspaceでリストを解除します。カーソルが本文の先頭にあるとき、
- * 空項目でも本文があっても、記号だけを消して通常行にします。
- * インデントは残します。選択範囲がある・対象外の場合は
- * falseを返して通常の削除に任せます。
+ * Backspaceでリストを解除します。
+ * 項目の本文先頭では、空項目でも本文があっても、記号だけを消して
+ * 通常行にします（項目のインデントは残します）。その項目の続き行は
+ * 全部、インデントを消して平文に戻します。続き行がリストの文脈に
+ * 残ると、解除した行の下で表示だけ続き行のままになるためです。
+ * 続き行の本文先頭では、その行以降の同じ項目の続き行を全部平文に
+ * 戻します。それより前の続き行は続き行のままです。
+ * 選択範囲がある・対象外の場合はfalseを返して通常の削除に任せます。
  */
 export const removeListMarker: Command = (view) => {
   const { state } = view;
   const range = state.selection.main;
   if (!range.empty) return false;
   const line = state.doc.lineAt(range.from);
-  const list = parseListLine(line.text);
-  if (!list) return false;
-  if (range.from !== line.from + list.markerLength) return false;
-  view.dispatch({
-    changes: { from: line.from + list.indent.length, to: range.from },
-    selection: { anchor: line.from + list.indent.length },
-    scrollIntoView: true,
-  });
-  return true;
+  const analyzed = analyzeListLines(state.doc);
+  const { list, continuation } = analyzed[line.number - 1];
+
+  /** 続き行の行頭スペースを消して平文に戻す変更を作ります。 */
+  function plainChanges(lineNumbers: number[]): TextChange[] {
+    return lineNumbers.map((lineNumber) => {
+      const target = state.doc.line(lineNumber);
+      const indentLength = analyzed[lineNumber - 1].continuation?.indentLength ?? 0;
+      return { from: target.from, to: target.from + indentLength };
+    });
+  }
+
+  if (list) {
+    if (range.from !== line.from + list.markerLength) return false;
+    view.dispatch({
+      changes: [
+        { from: line.from + list.indent.length, to: range.from },
+        ...plainChanges(continuationLineNumbers(analyzed, line.number)),
+      ],
+      selection: { anchor: line.from + list.indent.length },
+      scrollIntoView: true,
+    });
+    return true;
+  }
+
+  if (continuation && range.from === line.from + continuation.indentLength) {
+    const laterLines = continuationLineNumbers(analyzed, continuation.parentLineNumber).filter(
+      (lineNumber) => lineNumber >= line.number,
+    );
+    view.dispatch({
+      changes: plainChanges(laterLines),
+      selection: { anchor: line.from },
+      scrollIntoView: true,
+    });
+    return true;
+  }
+
+  return false;
 };
 
 /**
@@ -231,11 +402,14 @@ export const removeListMarker: Command = (view) => {
  * 記号領域と続き行インデントは固定幅の余白で表示され、その中では
  * カーソル位置が変わっても見た目の位置が変わりません。
  */
-function listContentStart(state: EditorState, lineNumber: number): number | null {
-  const line = state.doc.line(lineNumber);
-  const list = parseListLine(line.text);
+function listContentStart(
+  doc: Text,
+  analyzed: AnalyzedListLine[],
+  lineNumber: number,
+): number | null {
+  const line = doc.line(lineNumber);
+  const { list, continuation } = analyzed[lineNumber - 1];
   if (list) return line.from + list.markerLength;
-  const continuation = findContinuationParent(state, lineNumber);
   if (continuation) return line.from + continuation.indentLength;
   return null;
 }
@@ -253,7 +427,7 @@ export const moveLeftAcrossListMarker: Command = (view) => {
   const range = state.selection.main;
   if (!range.empty) return false;
   const line = state.doc.lineAt(range.from);
-  const contentStart = listContentStart(state, line.number);
+  const contentStart = listContentStart(state.doc, analyzeListLines(state.doc), line.number);
   if (contentStart === null || range.from > contentStart) return false;
   const target = line.number > 1 ? state.doc.line(line.number - 1).to : line.from;
   if (target === range.from) return true;
@@ -274,13 +448,14 @@ export const moveRightAcrossListMarker: Command = (view) => {
   const range = state.selection.main;
   if (!range.empty) return false;
   const line = state.doc.lineAt(range.from);
-  const contentStart = listContentStart(state, line.number);
+  const analyzed = analyzeListLines(state.doc);
+  const contentStart = listContentStart(state.doc, analyzed, line.number);
   if (contentStart !== null && range.from < contentStart) {
     view.dispatch({ selection: { anchor: contentStart }, scrollIntoView: true });
     return true;
   }
   if (range.from === line.to && line.number < state.doc.lines) {
-    const nextContentStart = listContentStart(state, line.number + 1);
+    const nextContentStart = listContentStart(state.doc, analyzed, line.number + 1);
     if (nextContentStart !== null) {
       view.dispatch({ selection: { anchor: nextContentStart }, scrollIntoView: true });
       return true;
@@ -289,21 +464,310 @@ export const moveRightAcrossListMarker: Command = (view) => {
   return false;
 };
 
-/** 選択範囲が複数行にまたがるか、カーソル行がリスト項目かを判定します。 */
-function shouldIndent(state: EditorState): boolean {
-  const { from, to } = state.selection.main;
-  if (state.doc.lineAt(from).number !== state.doc.lineAt(to).number) return true;
-  return parseListLine(state.doc.lineAt(from).text) !== null;
+/**
+ * 項目全体の最終行を返します。項目行・その続き行に加え、入れ子の
+ * 項目とその続き行まで含みます。同段・浅い段の項目、親項目の続き行、
+ * 通常行・空行が来たらそこで終わります。
+ */
+function itemBlockEnd(analyzed: AnalyzedListLine[], itemLineNumber: number): number {
+  const item = analyzed[itemLineNumber - 1].list;
+  if (!item) return itemLineNumber;
+  let end = itemLineNumber;
+  for (let lineNumber = itemLineNumber + 1; lineNumber <= analyzed.length; lineNumber += 1) {
+    const { list, continuation } = analyzed[lineNumber - 1];
+    if (list) {
+      if (list.indent.length <= item.indent.length) break;
+    } else if (continuation) {
+      // 親項目（この項目より上）の続き行は、この項目の全体には含めません。
+      if (continuation.parentLineNumber < itemLineNumber) break;
+    } else {
+      break;
+    }
+    end = lineNumber;
+  }
+  return end;
 }
 
 /**
- * Tabでリスト行や複数行選択をインデントします。
- * それ以外の行ではfalseを返し、従来のタブ文字挿入に任せます。
+ * 項目全体（項目行＋続き行全部と、入れ子の項目）のインデントを
+ * 1段増減します。項目行で押しても続き行で押しても同じ範囲が動くため、
+ * 続き行の本文位置が項目とずれることがありません。
+ * 戻す幅は項目のインデントに合わせます（タブ終わりなら1文字、
+ * スペースなら最大で1段分）。最上位の項目では何もせず、処理済みに
+ * してタブ文字の挿入へ落としません。
  */
-export const indentList: Command = (view) => (shouldIndent(view.state) ? indentMore(view) : false);
+function indentItemBlock(
+  view: EditorView,
+  analyzed: AnalyzedListLine[],
+  itemLineNumber: number,
+  direction: 1 | -1,
+): boolean {
+  const { state } = view;
+  const item = analyzed[itemLineNumber - 1].list;
+  if (!item) return false;
+  if (direction === -1 && item.indent.length === 0) return true;
 
-/** Shift+Tabでインデントを戻します。対象外の行では従来挙動に任せます。 */
-export const outdentList: Command = (view) => (shouldIndent(view.state) ? indentLess(view) : false);
+  const endLineNumber = itemBlockEnd(analyzed, itemLineNumber);
+  const dedent = item.indent.endsWith("\t") ? 1 : Math.min(LIST_INDENT_SPACES, item.indent.length);
+  const changes: TextChange[] = [];
+  // 選択位置を、変更後の同じ文字の位置へ移すための行ごとの増減です。
+  const lineDeltas: { from: number; delta: number }[] = [];
+  for (let lineNumber = itemLineNumber; lineNumber <= endLineNumber; lineNumber += 1) {
+    const line = state.doc.line(lineNumber);
+    if (direction === 1) {
+      changes.push({ from: line.from, insert: " ".repeat(LIST_INDENT_SPACES) });
+      lineDeltas.push({ from: line.from, delta: LIST_INDENT_SPACES });
+    } else {
+      const leadingWhitespace = /^[ \t]*/.exec(line.text)?.[0].length ?? 0;
+      const remove = Math.min(dedent, leadingWhitespace);
+      if (remove > 0) changes.push({ from: line.from, to: line.from + remove });
+      lineDeltas.push({ from: line.from, delta: -remove });
+    }
+  }
+
+  function mapPosition(position: number): number {
+    let mapped = position;
+    for (const { from, delta } of lineDeltas) {
+      if (delta > 0) {
+        if (from <= position) mapped += delta;
+      } else if (position >= from - delta) {
+        mapped += delta;
+      } else if (position > from) {
+        // 消えるインデントの中にいた位置は、行頭へ寄せます。
+        mapped -= position - from;
+      }
+    }
+    return mapped;
+  }
+
+  const range = state.selection.main;
+  view.dispatch({
+    changes,
+    selection: EditorSelection.range(mapPosition(range.anchor), mapPosition(range.head)),
+    scrollIntoView: true,
+  });
+  return true;
+}
+
+/** 選択範囲が複数行にまたがるかを判定します。 */
+function selectionSpansLines(state: EditorState): boolean {
+  const { from, to } = state.selection.main;
+  return state.doc.lineAt(from).number !== state.doc.lineAt(to).number;
+}
+
+/**
+ * Tabでインデントします。
+ * リスト項目・続き行では項目全体を1段深くします。リストの直下の行の
+ * 行頭では、タブ文字ではなく続き行のインデント（親項目の本文開始位置に
+ * 揃えたスペース）を入れます。入れた直後の行は続き行になるため、
+ * もう一度Tabを押すと項目全体がさらに1段深くなります。
+ * 複数行選択は選択行をまとめてインデントし、それ以外の行では
+ * falseを返して従来のタブ文字挿入に任せます。
+ */
+export const indentList: Command = (view) => {
+  const { state } = view;
+  if (selectionSpansLines(state)) return indentMore(view);
+  const range = state.selection.main;
+  const line = state.doc.lineAt(range.from);
+  const analyzed = analyzeListLines(state.doc);
+  const { list, continuation } = analyzed[line.number - 1];
+  if (list) return indentItemBlock(view, analyzed, line.number, 1);
+  if (continuation) return indentItemBlock(view, analyzed, continuation.parentLineNumber, 1);
+
+  // リストの直下の行頭です。直前の行が項目か続き行なら、その文脈の
+  // 続き行インデントを入れます。既に字下げされている行や、空行・
+  // 通常行を挟んだ行は対象にしません（続き行として判定されないため）。
+  if (range.empty && range.from === line.from && line.number > 1 && !/^[ \t]/.test(line.text)) {
+    const previous = analyzed[line.number - 2];
+    const indentLength = previous.list?.markerLength ?? previous.continuation?.indentLength;
+    if (indentLength !== undefined) {
+      const insert = " ".repeat(indentLength);
+      view.dispatch({
+        changes: { from: line.from, insert },
+        selection: { anchor: line.from + insert.length },
+        scrollIntoView: true,
+      });
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Shift+Tabでインデントを戻します。リスト項目・続き行では項目全体を
+ * 1段浅くし、複数行選択は選択行をまとめて戻します。
+ * 対象外の行では従来挙動に任せます。
+ */
+export const outdentList: Command = (view) => {
+  const { state } = view;
+  if (selectionSpansLines(state)) return indentLess(view);
+  const line = state.doc.lineAt(state.selection.main.from);
+  const analyzed = analyzeListLines(state.doc);
+  const { list, continuation } = analyzed[line.number - 1];
+  if (list) return indentItemBlock(view, analyzed, line.number, -1);
+  if (continuation) return indentItemBlock(view, analyzed, continuation.parentLineNumber, -1);
+  return false;
+};
+
+/**
+ * 指定範囲の番号リストを振り直す変更を作ります。
+ * 同じ親項目の下で同じ段に連続している項目だけを1つのリストとして扱い、
+ * 開始番号は維持して後続を連番に直します。区切り文字（. か )）と
+ * 番号の桁数（先行ゼロ）は項目ごとに保ち、桁数が変わる項目では
+ * 続き行のインデントも同じだけ増減して本文位置を保ちます。
+ *
+ * 連続の判定は続き行判定（analyzeListLines）に合わせます。
+ * 項目の続き行と入れ子の項目を挟んでも同じ段の連続は続きますが、
+ * 通常行・空行・別種類のリスト（箇条書き・チェックボックス）を
+ * 同じ段に挟んだら別のリストとして触りません。親項目の続き行を
+ * 挟んだ入れ子の番号リストも、文脈が閉じているため別のリストです。
+ * 親項目が違う入れ子の番号リスト同士も別のリストです。
+ */
+export function orderedListRenumberChanges(
+  doc: Text,
+  analyzed: AnalyzedListLine[],
+  firstLineNumber: number,
+  lastLineNumber: number,
+): TextChange[] {
+  interface GroupState {
+    kind: ListLine["kind"];
+    /** 次の項目に振る番号です。 */
+    nextNumber: number;
+  }
+  const changes: TextChange[] = [];
+  // 親項目の行番号と段（インデント文字数）ごとに、現在のリストを持ちます。
+  const groups = new Map<string, GroupState>();
+  const stack: { lineNumber: number; indentLength: number }[] = [];
+
+  for (let lineNumber = firstLineNumber; lineNumber <= lastLineNumber; lineNumber += 1) {
+    const { list, continuation } = analyzed[lineNumber - 1];
+    if (continuation) {
+      while (
+        stack.length > 0 &&
+        stack[stack.length - 1].lineNumber !== continuation.parentLineNumber
+      ) {
+        stack.pop();
+      }
+      // 親項目の続き行が来たら、その下の入れ子リストは終わりです。
+      for (const key of [...groups.keys()]) {
+        if (key.startsWith(`${continuation.parentLineNumber}:`)) groups.delete(key);
+      }
+      continue;
+    }
+    if (!list) {
+      stack.length = 0;
+      groups.clear();
+      continue;
+    }
+
+    while (stack.length > 0 && stack[stack.length - 1].indentLength >= list.indent.length) {
+      stack.pop();
+    }
+    const parentLineNumber = stack[stack.length - 1]?.lineNumber ?? 0;
+    const key = `${parentLineNumber}:${list.indent.length}`;
+    const group = groups.get(key);
+    if (!group || group.kind !== list.kind) {
+      // 新しいリストです。開始番号はそのまま維持します。
+      groups.set(key, { kind: list.kind, nextNumber: (list.number ?? 0) + 1 });
+    } else if (list.kind === "ordered") {
+      const expected = group.nextNumber;
+      group.nextNumber += 1;
+      if (list.number !== expected) {
+        const line = doc.line(lineNumber);
+        const numberFrom = line.from + list.indent.length;
+        const numberLength = list.numberLength ?? String(list.number).length;
+        const insert = String(expected).padStart(numberLength, "0");
+        changes.push({ from: numberFrom, to: numberFrom + numberLength, insert });
+        // 桁数が変わったら、続き行のインデントも合わせて本文位置を保ちます。
+        const delta = insert.length - numberLength;
+        if (delta !== 0) {
+          for (const targetLineNumber of continuationLineNumbers(analyzed, lineNumber)) {
+            const target = doc.line(targetLineNumber);
+            changes.push(
+              delta > 0
+                ? { from: target.from, insert: " ".repeat(delta) }
+                : { from: target.from, to: target.from - delta },
+            );
+          }
+        }
+      }
+    }
+    stack.push({ lineNumber, indentLength: list.indent.length });
+  }
+
+  return changes.sort((a, b) => (a.from ?? 0) - (b.from ?? 0));
+}
+
+/**
+ * 番号がずれる操作の後で、触れたリストの範囲だけを振り直します。
+ * Enter継続・項目の挿入や削除・インデント変更・貼り付けなど、
+ * 変更の種類を問わず同じトランザクションに含めるため、undoは
+ * 操作と振り直しをまとめて戻します。undo / redo自体では振り直さず、
+ * 元の番号のまま戻せるようにします。IME変換中の変更でも振り直しません。
+ * リスト行・続き行に触れていない変更（離れた通常行の編集など）では
+ * 何もしません。メモを開いただけでは本文を書き換えません。
+ */
+function renumberOrderedLists(
+  transaction: Transaction,
+): Transaction | readonly [Transaction, { changes: TextChange[]; sequential: true }] {
+  if (
+    !transaction.docChanged ||
+    transaction.isUserEvent("undo") ||
+    transaction.isUserEvent("redo") ||
+    transaction.isUserEvent("input.type.compose")
+  ) {
+    return transaction;
+  }
+
+  const newDoc = transaction.newDoc;
+  const analyzed = analyzeListLines(newDoc);
+  const touchedLineNumbers = new Set<number>();
+  transaction.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+    const first = newDoc.lineAt(fromB).number;
+    const last = newDoc.lineAt(toB).number;
+    for (let lineNumber = first; lineNumber <= last; lineNumber += 1) {
+      touchedLineNumbers.add(lineNumber);
+    }
+  });
+  if (touchedLineNumbers.size === 0) return transaction;
+
+  const touchesList = (lines: AnalyzedListLine[], lineNumbers: Iterable<number>) =>
+    [...lineNumbers].some((lineNumber) => {
+      const line = lines[lineNumber - 1];
+      return line !== undefined && (line.list !== null || line.continuation !== null);
+    });
+
+  if (!touchesList(analyzed, touchedLineNumbers)) {
+    // 変更後の行が通常行でも、項目の削除や解除のように変更前が
+    // リストだった場合は、周りのリストを振り直す対象にします。
+    const oldDoc = transaction.startState.doc;
+    const oldAnalyzed = analyzeListLines(oldDoc);
+    const oldTouchedLineNumbers = new Set<number>();
+    transaction.changes.iterChangedRanges((fromA, toA) => {
+      const first = oldDoc.lineAt(fromA).number;
+      const last = oldDoc.lineAt(toA).number;
+      for (let lineNumber = first; lineNumber <= last; lineNumber += 1) {
+        oldTouchedLineNumbers.add(lineNumber);
+      }
+    });
+    if (!touchesList(oldAnalyzed, oldTouchedLineNumbers)) return transaction;
+  }
+
+  // 触れた行を含むリストの塊全体へ範囲を広げます。塊の先頭から
+  // 数えることで、開始番号を維持したまま連番に直せます。
+  let firstLineNumber = Math.min(...touchedLineNumbers);
+  let lastLineNumber = Math.max(...touchedLineNumbers);
+  const isListLine = (lineNumber: number) => {
+    const line = analyzed[lineNumber - 1];
+    return line.list !== null || line.continuation !== null;
+  };
+  while (firstLineNumber > 1 && isListLine(firstLineNumber - 1)) firstLineNumber -= 1;
+  while (lastLineNumber < newDoc.lines && isListLine(lastLineNumber + 1)) lastLineNumber += 1;
+
+  const changes = orderedListRenumberChanges(newDoc, analyzed, firstLineNumber, lastLineNumber);
+  if (changes.length === 0) return transaction;
+  return [transaction, { changes, sequential: true }];
+}
 
 /**
  * Ctrl+Bで太字をトグルします。
@@ -556,6 +1020,7 @@ export function markdownInput(onHoverLink?: LinkHoverHandler): Extension {
   return [
     // インデントの単位は半角スペース4つです（リストの入れ子に合わせます）。
     indentUnit.of(" ".repeat(LIST_INDENT_SPACES)),
+    EditorState.transactionFilter.of(renumberOrderedLists),
     Prec.highest(
       keymap.of([
         { key: "Mod-b", run: toggleBold, preventDefault: true },

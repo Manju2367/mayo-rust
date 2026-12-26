@@ -10,10 +10,12 @@ import {
 import { GFM, parser } from "@lezer/markdown";
 import type { SyntaxNode } from "@lezer/common";
 import {
-  LIST_INDENT_SPACES,
+  analyzeListLines,
   isOpenableUrl,
+  listIndentLevel,
   markdownInput,
   parseListLine,
+  type AnalyzedListLine,
   type LinkHoverHandler,
 } from "./markdownInput";
 
@@ -209,13 +211,6 @@ export function buildMarkdownDecorations(state: EditorState): {
     mark(from, to, "memo-md-marker memo-md-marker-slot");
   }
 
-  /** 行頭インデントを表示上の入れ子段数に直します（タブは1段）。 */
-  function indentLevel(indent: string): number {
-    let width = 0;
-    for (const char of indent) width += char === "\t" ? LIST_INDENT_SPACES : 1;
-    return Math.round(width / LIST_INDENT_SPACES);
-  }
-
   /**
    * リスト行・続き行に、入れ子段数に応じた左余白を付けます。
    * 余白は固定幅の記号領域の倍数で、行頭スペースの幅には頼りません。
@@ -316,7 +311,7 @@ export function buildMarkdownDecorations(state: EditorState): {
     }
   } while (cursor.next());
 
-  decorateContinuationLines();
+  decorateContinuationLines(analyzeListLines(doc));
 
   return {
     decorations: Decoration.set(decorations, true),
@@ -338,7 +333,7 @@ export function buildMarkdownDecorations(state: EditorState): {
     const fixedWidth = parsed !== null && line.from + parsed.indent.length === listMark.from;
     const markerEnd = fixedWidth ? line.from + parsed.markerLength : listMark.to;
     if (fixedWidth) {
-      decorateListLine(line.from, indentLevel(parsed.indent), false);
+      decorateListLine(line.from, listIndentLevel(parsed.indent), false);
       hide(line.from, line.from + parsed.indent.length);
     }
 
@@ -412,74 +407,17 @@ export function buildMarkdownDecorations(state: EditorState): {
 
   /**
    * Shift+Enterの続き行を装飾します。
-   * 続き行は、直前のリスト項目（入れ子を挟む場合は親項目）の
-   * 本文開始位置とインデントが一致する行として判定し、
+   * 続き行かどうかは入力補助と共通の判定（analyzeListLines）で決め、
    * 行頭スペースを隠して記号領域と同じ余白で本文位置に揃えます。
-   * 空行を挟んだ行は続き行にしません。
-   * 対象はShift+Enterが入れる半角スペースのインデントだけです。
-   * タブも数えると、箇条書きの下でタブを2回打った行などが
-   * 本文開始位置と文字数で一致して続き行と誤判定され、
-   * タブが隠れてカーソルが進まないように見えます。
+   * 空の続き行や、続き行スペースの後ろにタブがある行も同じ判定で
+   * 続き行になり、隠れるのは続き行スペースだけです。
    */
-  function decorateContinuationLines() {
-    interface ListContext {
-      indentLength: number;
-      /** 本文開始位置（インデント＋記号幅）です。 */
-      contentIndent: number;
-      level: number;
-    }
-    const stack: ListContext[] = [];
-    for (let number = 1; number <= doc.lines; number += 1) {
-      const line = doc.line(number);
-      if (line.text.trim() === "") {
-        // Shift+Enter直後の空の続き行（スペースだけの行）も続き行として
-        // 装飾します。空行として扱うと、入力を始めるまで行頭スペースが
-        // そのまま表示されて本文位置がずれます。
-        // 続き行スペースの後ろにTabを打った行も同じです。装飾を外すと
-        // 左余白が消えた分とタブ幅が相殺し、カーソルがほとんど
-        // 進まない（記号が長い項目では跳ねる）ように見えます。
-        // 隠すのは続き行スペースだけで、タブはそのまま表示します。
-        const indent = /^( +)[\t ]*$/.exec(line.text)?.[1] ?? "";
-        const contextIndex =
-          indent.length === 0
-            ? -1
-            : stack.map((context) => context.contentIndent).lastIndexOf(indent.length);
-        if (contextIndex === -1) {
-          stack.length = 0;
-          continue;
-        }
-        const context = stack[contextIndex];
-        stack.length = contextIndex + 1;
-        decorateListLine(line.from, context.level, true);
-        hide(line.from, line.from + indent.length);
-        continue;
-      }
-      const parsed = parseListLine(line.text);
-      if (parsed) {
-        while (stack.length > 0 && stack[stack.length - 1].indentLength >= parsed.indent.length) {
-          stack.pop();
-        }
-        stack.push({
-          indentLength: parsed.indent.length,
-          contentIndent: parsed.markerLength,
-          level: indentLevel(parsed.indent),
-        });
-        continue;
-      }
-      const indent = /^ +/.exec(line.text)?.[0] ?? "";
-      const contextIndex =
-        indent.length === 0
-          ? -1
-          : stack.map((context) => context.contentIndent).lastIndexOf(indent.length);
-      if (contextIndex === -1) {
-        stack.length = 0;
-        continue;
-      }
-      const context = stack[contextIndex];
-      // 続き行より深い項目の文脈は終わったものとして捨てます。
-      stack.length = contextIndex + 1;
-      decorateListLine(line.from, context.level, true);
-      hide(line.from, line.from + indent.length);
+  function decorateContinuationLines(analyzed: AnalyzedListLine[]) {
+    for (const { lineNumber, continuation } of analyzed) {
+      if (!continuation) continue;
+      const line = doc.line(lineNumber);
+      decorateListLine(line.from, continuation.level, true);
+      hide(line.from, line.from + continuation.indentLength);
     }
   }
 }

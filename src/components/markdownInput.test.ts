@@ -1,4 +1,5 @@
 import { EditorSelection, EditorState, type TransactionSpec } from "@codemirror/state";
+import { history, undo } from "@codemirror/commands";
 import type { Command, EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import {
@@ -36,6 +37,14 @@ function run(command: Command, doc: string, anchor: number, head = anchor) {
     anchor: state.selection.main.anchor,
     head: state.selection.main.head,
   };
+}
+
+/** 本文変更を1回当て、結果の本文を返します。削除・挿入などの通常編集の確認用です。 */
+function edit(doc: string, from: number, to: number, insert: string, userEvent?: string): string {
+  const state = EditorState.create({ doc, extensions: [markdownLivePreview()] });
+  return state
+    .update({ changes: { from, to, insert }, ...(userEvent ? { userEvent } : {}) })
+    .state.doc.toString();
 }
 
 describe("parseListLine", () => {
@@ -158,6 +167,25 @@ describe("continueList（Enterでリスト継続）", () => {
     // カーソルが続き行のインデント内にある場合も任せます。
     expect(run(continueList, "- 項目\n  続き", 6).handled).toBe(false);
   });
+
+  it("空の続き行の後ろの続き行でもEnterで次の項目を作る", () => {
+    // 表示側では空の続き行の後ろも続き行として装飾されるため、
+    // 入力側も同じ判定で扱います。
+    const doc = "- 項目\n  \n  続き";
+    expect(run(continueList, doc, doc.length).doc).toBe("- 項目\n  \n  続き\n- ");
+  });
+
+  it("文脈が閉じた項目の本文位置に合わせた行は続き行にしない", () => {
+    // 続き行でない字下げ行を挟むと、リストの文脈は閉じます。
+    const plain = "- 項目\n    字下げ\n  続きのつもり";
+    expect(run(continueList, plain, plain.length).handled).toBe(false);
+    // 親項目の続き行が来ると、入れ子項目の文脈は閉じます。
+    const closedChild = "- 親\n    - 子\n  親の続き\n      子の続きのつもり";
+    expect(run(continueList, closedChild, closedChild.length).handled).toBe(false);
+    // 別種類の項目が挟まると、前の番号リストの文脈は閉じます。
+    const otherKind = "1. 項目\n- 箇条\n   続きのつもり";
+    expect(run(continueList, otherKind, otherKind.length).handled).toBe(false);
+  });
 });
 
 describe("indentList / outdentList（Tab / Shift+Tab）", () => {
@@ -176,6 +204,95 @@ describe("indentList / outdentList（Tab / Shift+Tab）", () => {
   it("リスト以外の行では従来挙動に任せる", () => {
     expect(run(indentList, "本文", 2).handled).toBe(false);
     expect(run(outdentList, "本文", 2).handled).toBe(false);
+  });
+
+  it("リスト直下の行頭でTabするとタブ文字ではなく続き行インデントを入れる", () => {
+    const bullet = "- 項目\n";
+    const result = run(indentList, bullet, bullet.length);
+    expect(result.handled).toBe(true);
+    expect(result.doc).toBe("- 項目\n  ");
+    expect(result.anchor).toBe(result.doc.length);
+    // 記号の種類ごとに本文開始位置へ揃えます。
+    const ordered = "1. 項目\n";
+    expect(run(indentList, ordered, ordered.length).doc).toBe("1. 項目\n   ");
+    const task = "- [ ] 項目\n";
+    expect(run(indentList, task, task.length).doc).toBe("- [ ] 項目\n      ");
+    // 入れ子の直下では入れ子の本文位置、続き行の直下では同じ続き行位置です。
+    const nested = "- 親\n    - 子\n";
+    expect(run(indentList, nested, nested.length).doc).toBe("- 親\n    - 子\n      ");
+    const continuation = "- 項目\n  続き\n";
+    expect(run(indentList, continuation, continuation.length).doc).toBe("- 項目\n  続き\n  ");
+    // 入れ子を挟んだ親の続き行の直下では、親の本文位置に揃えます。
+    const parentContinuation = "- 親\n    - 子\n  親の続き\n";
+    expect(run(indentList, parentContinuation, parentContinuation.length).doc).toBe(
+      "- 親\n    - 子\n  親の続き\n  ",
+    );
+    // 文字のある行でも、行頭なら続き行インデントを入れて続き行にします。
+    const text = "- 項目\n本文";
+    const textResult = run(indentList, text, text.indexOf("本文"));
+    expect(textResult.doc).toBe("- 項目\n  本文");
+    expect(textResult.anchor).toBe(textResult.doc.indexOf("本文"));
+  });
+
+  it("リスト直下でTabをもう一度押すと項目全体がさらに1段深くなる", () => {
+    const first = run(indentList, "- 項目\n", "- 項目\n".length);
+    const second = run(indentList, first.doc, first.anchor);
+    expect(second.doc).toBe("    - 項目\n      ");
+    expect(second.anchor).toBe(second.doc.length);
+  });
+
+  it("リスト直下でない行頭や行の途中では従来のタブ文字に任せる", () => {
+    const plain = "本文\n";
+    expect(run(indentList, plain, plain.length).handled).toBe(false);
+    // 空行を挟んだ行は続き行にならないため対象外です。
+    const separated = "- 項目\n\n";
+    expect(run(indentList, separated, separated.length).handled).toBe(false);
+    // 行の途中では対象外です。
+    const middle = "- 項目\n本文";
+    expect(run(indentList, middle, middle.indexOf("本文") + 1).handled).toBe(false);
+    // 既に字下げされていて続き行でない行も対象外です。
+    const indented = "- 項目\n    字下げ";
+    expect(run(indentList, indented, indented.indexOf("    字下げ")).handled).toBe(false);
+  });
+
+  it("続き行でTab / Shift+Tabすると項目全体のインデントが増減する", () => {
+    const doc = "- 一つ\n  続き\n  もう一行\n- 二つ";
+    const expected = "    - 一つ\n      続き\n      もう一行\n- 二つ";
+    const indented = run(indentList, doc, doc.indexOf("続き"));
+    expect(indented.doc).toBe(expected);
+    expect(indented.anchor).toBe(expected.indexOf("続き"));
+    // 項目行で押しても同じ範囲が動きます。
+    expect(run(indentList, doc, doc.indexOf("一つ")).doc).toBe(expected);
+    // Shift+Tabで元に戻ります。
+    const outdented = run(outdentList, expected, expected.indexOf("続き"));
+    expect(outdented.doc).toBe(doc);
+    expect(outdented.anchor).toBe(doc.indexOf("続き"));
+    expect(run(outdentList, expected, expected.indexOf("一つ")).doc).toBe(doc);
+  });
+
+  it("入れ子を含む項目全体が動き、子の続き行では子だけが動く", () => {
+    // 親の続き行で押すと、間にある入れ子も含めて項目全体が動きます。
+    const parent = "- 親\n    - 子\n  親の続き\n- 兄弟";
+    expect(run(indentList, parent, parent.indexOf("親の続き")).doc).toBe(
+      "    - 親\n        - 子\n      親の続き\n- 兄弟",
+    );
+    // 子の続き行で押すと、子の項目だけが動き、親の続き行はそのままです。
+    const child = "- 親\n    - 子\n      子の続き\n  親の続き";
+    expect(run(indentList, child, child.indexOf("子の続き")).doc).toBe(
+      "- 親\n        - 子\n          子の続き\n  親の続き",
+    );
+  });
+
+  it("空の続き行でTabすると項目全体が深くなり、最上位のShift+Tabは何もしない", () => {
+    const empty = "- 項目\n  ";
+    const result = run(indentList, empty, empty.length);
+    expect(result.doc).toBe("    - 項目\n      ");
+    expect(result.anchor).toBe(result.doc.length);
+    // 最上位ではタブ文字の挿入へ落とさず、処理済みにして何もしません。
+    const top = "- 項目\n  続き";
+    const outdented = run(outdentList, top, top.indexOf("続き"));
+    expect(outdented.handled).toBe(true);
+    expect(outdented.doc).toBe(top);
   });
 });
 
@@ -236,6 +353,180 @@ describe("removeListMarker（Backspaceでリスト解除）", () => {
     expect(run(removeListMarker, "本文", 0).handled).toBe(false);
     // 選択範囲があるときも通常の削除です。
     expect(run(removeListMarker, "- 項目", 2, 4).handled).toBe(false);
+  });
+
+  it("項目を解除すると、その項目の続き行は全部平文に戻る", () => {
+    const doc = "- 項目\n  続き\n  もう一行\n- 次";
+    const result = run(removeListMarker, doc, doc.indexOf("項目"));
+    expect(result.doc).toBe("項目\n続き\nもう一行\n- 次");
+    expect(result.anchor).toBe(0);
+    // 入れ子を挟んだ親の続き行も平文に戻り、入れ子自体は残ります。
+    const nested = "- 親\n    - 子\n  親の続き";
+    expect(run(removeListMarker, nested, nested.indexOf("親")).doc).toBe("親\n    - 子\n親の続き");
+    // 番号リストでも同じで、後続の項目は平文を挟んだ別のリストとして
+    // 開始番号を維持します。
+    const ordered = "1. 一つ\n2. 二つ\n   続き\n3. 三つ";
+    expect(run(removeListMarker, ordered, ordered.indexOf("二つ")).doc).toBe(
+      "1. 一つ\n二つ\n続き\n3. 三つ",
+    );
+  });
+
+  it("続き行の本文先頭でBackspaceすると、その行以降の続き行が平文に戻る", () => {
+    const doc = "- 項目\n  一行目\n  二行目\n  三行目";
+    const result = run(removeListMarker, doc, doc.indexOf("二行目"));
+    expect(result.handled).toBe(true);
+    expect(result.doc).toBe("- 項目\n  一行目\n二行目\n三行目");
+    expect(result.anchor).toBe(result.doc.indexOf("二行目"));
+    // 入れ子の続き行は対象外で、親の続き行だけが平文に戻ります。
+    const nested = "- 親\n    - 子\n      子の続き\n  親の続き1\n  親の続き2";
+    expect(run(removeListMarker, nested, nested.indexOf("親の続き1")).doc).toBe(
+      "- 親\n    - 子\n      子の続き\n親の続き1\n親の続き2",
+    );
+    // 空の続き行でも、その行以降が平文に戻ります。
+    const empty = "- 項目\n  \n  続き";
+    const emptyResult = run(removeListMarker, empty, empty.indexOf("\n  続き"));
+    expect(emptyResult.doc).toBe("- 項目\n\n続き");
+  });
+
+  it("続き行の本文先頭でなければ通常の削除に任せる", () => {
+    const doc = "- 項目\n  続き";
+    expect(run(removeListMarker, doc, doc.indexOf("続き") + 1).handled).toBe(false);
+    // 続き行インデントの中でも通常の削除です。
+    expect(run(removeListMarker, doc, doc.indexOf("  続き") + 1).handled).toBe(false);
+  });
+});
+
+describe("番号リストの再ナンバリング", () => {
+  it("Enterで項目を挿入すると後続を振り直し、開始番号は維持する", () => {
+    const doc = "1. 一つ\n2. 二つ";
+    expect(run(continueList, doc, doc.indexOf("\n")).doc).toBe("1. 一つ\n2. \n3. 二つ");
+    const started = "5. 五つ\n9. 九つ";
+    expect(run(continueList, started, started.indexOf("\n")).doc).toBe("5. 五つ\n6. \n7. 九つ");
+    // 桁数が増える項目では、続き行のインデントも合わせて増えます。
+    const digits = "8. 八つ\n9. 九つ\n   続き";
+    expect(run(continueList, digits, digits.indexOf("\n")).doc).toBe(
+      "8. 八つ\n9. \n10. 九つ\n    続き",
+    );
+  });
+
+  it("項目の削除・挿入でも振り直し、先頭を消したら新しい開始番号を維持する", () => {
+    const doc = "1. 一つ\n2. 二つ\n3. 三つ";
+    expect(edit(doc, doc.indexOf("2."), doc.indexOf("3."), "")).toBe("1. 一つ\n2. 三つ");
+    expect(edit(doc, 0, doc.indexOf("2."), "")).toBe("2. 二つ\n3. 三つ");
+    const inserted = "1. 一つ\n2. 二つ";
+    expect(edit(inserted, inserted.indexOf("2."), inserted.indexOf("2."), "9. 割り込み\n")).toBe(
+      "1. 一つ\n2. 割り込み\n3. 二つ",
+    );
+  });
+
+  it("通常行や別種類のリストを挟んだら別のリストとして開始番号を維持する", () => {
+    const plain = "1. 一つ\n\n9. 九つ\n99. 次";
+    expect(edit(plain, plain.length, plain.length, "x")).toBe("1. 一つ\n\n9. 九つ\n10. 次x");
+    const bullet = "1. 一つ\n- 箇条\n9. 九つ\n99. 次";
+    expect(edit(bullet, bullet.length, bullet.length, "x")).toBe(
+      "1. 一つ\n- 箇条\n9. 九つ\n10. 次x",
+    );
+    const task = "1. 一つ\n- [ ] 未完\n9. 九つ\n99. 次";
+    expect(edit(task, task.length, task.length, "x")).toBe("1. 一つ\n- [ ] 未完\n9. 九つ\n10. 次x");
+    // 空行を消して2つのリストがつながったら、後ろも振り直します。
+    const merged = "1. 一つ\n\n9. 二つ";
+    const blankAt = merged.indexOf("\n\n");
+    expect(edit(merged, blankAt, blankAt + 1, "")).toBe("1. 一つ\n2. 二つ");
+    // 空行を入れて分かれたら、後ろは開始番号を維持して連番に直します。
+    const split = "1. 一つ\n2. 二つ\n9. 三つ";
+    const lineEnd = split.indexOf("\n");
+    expect(edit(split, lineEnd, lineEnd, "\n")).toBe("1. 一つ\n\n2. 二つ\n3. 三つ");
+  });
+
+  it("続き行と入れ子を挟んでも同じ段の連続として振り直す", () => {
+    const doc = "1. 一つ\n   続き\n    - 子\n9. 二つ";
+    const lineEnd = doc.indexOf("\n");
+    expect(edit(doc, lineEnd, lineEnd, "x")).toBe("1. 一つx\n   続き\n    - 子\n2. 二つ");
+  });
+
+  it("入れ子の番号リストは親ごとに別々に振り直す", () => {
+    const nested = "1. 一つ\n    1. 子\n    9. 子2\n9. 二つ";
+    const nestedEnd = nested.indexOf("\n");
+    expect(edit(nested, nestedEnd, nestedEnd, "x")).toBe(
+      "1. 一つx\n    1. 子\n    2. 子2\n2. 二つ",
+    );
+    // 親項目が違う入れ子同士は別のリストで、開始番号を維持します。
+    const parents = "- 親1\n    1. 子\n    9. 子2\n- 親2\n    5. 子\n    9. 子2";
+    const parentsEnd = parents.indexOf("\n");
+    expect(edit(parents, parentsEnd, parentsEnd, "x")).toBe(
+      "- 親1x\n    1. 子\n    2. 子2\n- 親2\n    5. 子\n    6. 子2",
+    );
+    // 親項目の続き行を挟んだ入れ子は、文脈が閉じた別のリストです。
+    const closed = "- 親\n    1. 子\n  親の続き\n    9. 子2\n    99. 子3";
+    const closedEnd = closed.indexOf("\n");
+    expect(edit(closed, closedEnd, closedEnd, "x")).toBe(
+      "- 親x\n    1. 子\n  親の続き\n    9. 子2\n    10. 子3",
+    );
+  });
+
+  it("インデント変更で段を移ったら、移った先と元の段の両方を振り直す", () => {
+    const doc = "1. 一つ\n2. 二つ\n3. 三つ";
+    // 子になった項目は新しいリストとして開始番号を維持し、
+    // 元の段に残った項目は連番に直ります。
+    expect(run(indentList, doc, doc.indexOf("二つ")).doc).toBe("1. 一つ\n    2. 二つ\n2. 三つ");
+    const child = "1. 一つ\n    1. 子\n2. 二つ";
+    expect(run(outdentList, child, child.indexOf("子")).doc).toBe("1. 一つ\n2. 子\n3. 二つ");
+    // 続き行でShift+Tabして項目全体が段を移っても同じです。
+    const continuation = "1. 一つ\n    1. 子\n       子の続き\n2. 二つ";
+    expect(run(outdentList, continuation, continuation.indexOf("子の続き")).doc).toBe(
+      "1. 一つ\n2. 子\n   子の続き\n3. 二つ",
+    );
+    // 空項目でEnterして1段戻った場合も、戻った段で振り直します。
+    const empty = "1. 一つ\n    1. 子\n    2. \n2. 二つ";
+    expect(run(continueList, empty, empty.indexOf("\n2. 二つ")).doc).toBe(
+      "1. 一つ\n    1. 子\n2. \n3. 二つ",
+    );
+  });
+
+  it("区切り文字と番号の桁数は項目ごとに保つ", () => {
+    const delimiter = "1. 一つ\n9) 二つ";
+    const delimiterEnd = delimiter.indexOf("\n");
+    expect(edit(delimiter, delimiterEnd, delimiterEnd, "x")).toBe("1. 一つx\n2) 二つ");
+    const leadingZero = "01. 一つ\n09. 二つ\n    続き";
+    const leadingZeroEnd = leadingZero.indexOf("\n");
+    expect(edit(leadingZero, leadingZeroEnd, leadingZeroEnd, "x")).toBe(
+      "01. 一つx\n02. 二つ\n    続き",
+    );
+  });
+
+  it("リストに触れていない編集では離れたリストを書き換えない", () => {
+    const distant = "1. 一つ\n9. 二つ\n\n本文";
+    expect(edit(distant, distant.length, distant.length, "x")).toBe("1. 一つ\n9. 二つ\n\n本文x");
+    const intro = "導入\n1. 一つ\n9. 二つ";
+    const introEnd = intro.indexOf("\n");
+    expect(edit(intro, introEnd, introEnd, "x")).toBe("導入x\n1. 一つ\n9. 二つ");
+  });
+
+  it("IME変換中は振り直さず、確定後の編集で振り直す", () => {
+    const doc = "1. 一つ\n9. 二つ";
+    const lineEnd = doc.indexOf("\n");
+    const composing = edit(doc, lineEnd, lineEnd, "x", "input.type.compose");
+    expect(composing).toBe("1. 一つx\n9. 二つ");
+    const committedEnd = composing.indexOf("\n");
+    expect(edit(composing, committedEnd, committedEnd, "y")).toBe("1. 一つxy\n2. 二つ");
+  });
+
+  it("undoでは操作と振り直しをまとめて戻し、元の番号に戻る", () => {
+    const doc = "1. 一つ\n9. 二つ";
+    let state = EditorState.create({ doc, extensions: [history(), markdownLivePreview()] });
+    const lineEnd = doc.indexOf("\n");
+    state = state.update({ changes: { from: lineEnd, insert: "x" } }).state;
+    expect(state.doc.toString()).toBe("1. 一つx\n2. 二つ");
+    const view = {
+      get state() {
+        return state;
+      },
+      dispatch(spec: TransactionSpec) {
+        state = state.update(spec).state;
+      },
+    } as unknown as EditorView;
+    expect(undo(view)).toBe(true);
+    expect(state.doc.toString()).toBe(doc);
   });
 });
 
