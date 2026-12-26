@@ -179,9 +179,12 @@ describe("continueList（Enterでリスト継続）", () => {
     // 続き行でない字下げ行を挟むと、リストの文脈は閉じます。
     const plain = "- 項目\n    字下げ\n  続きのつもり";
     expect(run(continueList, plain, plain.length).handled).toBe(false);
-    // 親項目の続き行が来ると、入れ子項目の文脈は閉じます。
+    // 親項目の続き行が来ると入れ子項目の文脈は閉じますが、
+    // 深い字下げ行は親項目の追加段の続き行として扱います。
     const closedChild = "- 親\n    - 子\n  親の続き\n      子の続きのつもり";
-    expect(run(continueList, closedChild, closedChild.length).handled).toBe(false);
+    expect(run(continueList, closedChild, closedChild.length).doc).toBe(
+      "- 親\n    - 子\n  親の続き\n      子の続きのつもり\n    - ",
+    );
     // 別種類の項目が挟まると、前の番号リストの文脈は閉じます。
     const otherKind = "1. 項目\n- 箇条\n   続きのつもり";
     expect(run(continueList, otherKind, otherKind.length).handled).toBe(false);
@@ -234,10 +237,10 @@ describe("indentList / outdentList（Tab / Shift+Tab）", () => {
     expect(textResult.anchor).toBe(textResult.doc.indexOf("本文"));
   });
 
-  it("リスト直下でTabをもう一度押すと項目全体がさらに1段深くなる", () => {
+  it("リスト直下でTabをもう一度押すと、その行だけがさらに1段深くなる", () => {
     const first = run(indentList, "- 項目\n", "- 項目\n".length);
     const second = run(indentList, first.doc, first.anchor);
-    expect(second.doc).toBe("    - 項目\n      ");
+    expect(second.doc).toBe("- 項目\n      ");
     expect(second.anchor).toBe(second.doc.length);
   });
 
@@ -255,44 +258,87 @@ describe("indentList / outdentList（Tab / Shift+Tab）", () => {
     expect(run(indentList, indented, indented.indexOf("    字下げ")).handled).toBe(false);
   });
 
-  it("続き行でTab / Shift+Tabすると項目全体のインデントが増減する", () => {
+  it("続き行でTab / Shift+Tabするとその行だけが増減し、項目行は動かない", () => {
     const doc = "- 一つ\n  続き\n  もう一行\n- 二つ";
-    const expected = "    - 一つ\n      続き\n      もう一行\n- 二つ";
+    const expected = "- 一つ\n      続き\n  もう一行\n- 二つ";
     const indented = run(indentList, doc, doc.indexOf("続き"));
     expect(indented.doc).toBe(expected);
     expect(indented.anchor).toBe(expected.indexOf("続き"));
-    // 項目行で押しても同じ範囲が動きます。
-    expect(run(indentList, doc, doc.indexOf("一つ")).doc).toBe(expected);
-    // Shift+Tabで元に戻ります。
+    // Shift+Tabでその行だけ元に戻ります。
     const outdented = run(outdentList, expected, expected.indexOf("続き"));
     expect(outdented.doc).toBe(doc);
     expect(outdented.anchor).toBe(doc.indexOf("続き"));
-    expect(run(outdentList, expected, expected.indexOf("一つ")).doc).toBe(doc);
+    // 追加段がない続き行をShift+Tabすると平文に戻ります。
+    expect(run(outdentList, doc, doc.indexOf("続き")).doc).toBe("- 一つ\n続き\n  もう一行\n- 二つ");
+    // 項目行で押したときは項目全体が動きます。
+    expect(run(indentList, doc, doc.indexOf("一つ")).doc).toBe(
+      "    - 一つ\n      続き\n      もう一行\n- 二つ",
+    );
   });
 
-  it("入れ子を含む項目全体が動き、子の続き行では子だけが動く", () => {
-    // 親の続き行で押すと、間にある入れ子も含めて項目全体が動きます。
+  it("入れ子を含む項目全体は項目行で動き、子の続き行ではその行だけが動く", () => {
     const parent = "- 親\n    - 子\n  親の続き\n- 兄弟";
-    expect(run(indentList, parent, parent.indexOf("親の続き")).doc).toBe(
+    expect(run(indentList, parent, parent.indexOf("親")).doc).toBe(
       "    - 親\n        - 子\n      親の続き\n- 兄弟",
     );
-    // 子の続き行で押すと、子の項目だけが動き、親の続き行はそのままです。
+    expect(run(indentList, parent, parent.indexOf("親の続き")).doc).toBe(
+      "- 親\n    - 子\n      親の続き\n- 兄弟",
+    );
     const child = "- 親\n    - 子\n      子の続き\n  親の続き";
     expect(run(indentList, child, child.indexOf("子の続き")).doc).toBe(
-      "- 親\n        - 子\n          子の続き\n  親の続き",
+      "- 親\n    - 子\n          子の続き\n  親の続き",
+    );
+    // 子の続き行をShift+Tabすると親の続き行位置まで戻ります。
+    expect(run(outdentList, child, child.indexOf("子の続き")).doc).toBe(
+      "- 親\n    - 子\n  子の続き\n  親の続き",
     );
   });
 
-  it("空の続き行でTabすると項目全体が深くなり、最上位のShift+Tabは何もしない", () => {
+  it("空の続き行でTabするとその行だけが深くなる", () => {
     const empty = "- 項目\n  ";
     const result = run(indentList, empty, empty.length);
-    expect(result.doc).toBe("    - 項目\n      ");
+    expect(result.doc).toBe("- 項目\n      ");
     expect(result.anchor).toBe(result.doc.length);
-    // 最上位ではタブ文字の挿入へ落とさず、処理済みにして何もしません。
-    const top = "- 項目\n  続き";
-    const outdented = run(outdentList, top, top.indexOf("続き"));
+    // Shift+Tabで平文の空行に戻り、タブ文字は入りません。
+    const outdented = run(outdentList, empty, empty.length);
     expect(outdented.handled).toBe(true);
-    expect(outdented.doc).toBe(top);
+    expect(outdented.doc).toBe("- 項目\n");
+  });
+
+  it("続き行を複数選択してTab / Shift+Tabすると選択行それぞれが1段増減する", () => {
+    const doc = "- 項目\n  一行目\n  二行目\n- 次";
+    const from = doc.indexOf("一行目");
+    const to = doc.indexOf("二行目") + 3;
+    const indented = run(indentList, doc, from, to);
+    expect(indented.doc).toBe("- 項目\n      一行目\n      二行目\n- 次");
+    expect(indented.doc).not.toContain("\t");
+    const outdented = run(
+      outdentList,
+      indented.doc,
+      indented.doc.indexOf("一行目"),
+      indented.doc.indexOf("二行目") + 3,
+    );
+    expect(outdented.doc).toBe(doc);
+    // 選択が次の行頭で終わる場合は、その行を含めません。
+    const lineStart = doc.indexOf("- 次");
+    expect(run(indentList, doc, from, lineStart).doc).toBe(indented.doc);
+  });
+
+  it("複数行選択に項目行が含まれれば項目全体が動き、通常行も1段で増減する", () => {
+    const doc = "- 一つ\n  続き\n- 二つ\n本文";
+    // 項目行だけを選択範囲に入れても、続き行まで含めて動きます。
+    const itemOnly = run(indentList, doc, 0, doc.indexOf("続き"));
+    expect(itemOnly.doc).toBe("    - 一つ\n      続き\n- 二つ\n本文");
+    // リストと通常行の混在でも、タブ文字ではなく1段分で揃えます。
+    const mixed = run(indentList, doc, doc.indexOf("二つ"), doc.length);
+    expect(mixed.doc).toBe("- 一つ\n  続き\n    - 二つ\n    本文");
+    expect(mixed.doc).not.toContain("\t");
+    const outdented = run(outdentList, mixed.doc, mixed.doc.indexOf("二つ"), mixed.doc.length);
+    expect(outdented.doc).toBe(doc);
+    // 通常行だけの複数行選択も1段分で増減します。
+    const plain = "一つ\n二つ";
+    expect(run(indentList, plain, 0, plain.length).doc).toBe("    一つ\n    二つ");
+    expect(run(outdentList, "    一つ\n    二つ", 0, 13).doc).toBe(plain);
   });
 });
 
@@ -471,10 +517,10 @@ describe("番号リストの再ナンバリング", () => {
     expect(run(indentList, doc, doc.indexOf("二つ")).doc).toBe("1. 一つ\n    2. 二つ\n2. 三つ");
     const child = "1. 一つ\n    1. 子\n2. 二つ";
     expect(run(outdentList, child, child.indexOf("子")).doc).toBe("1. 一つ\n2. 子\n3. 二つ");
-    // 続き行でShift+Tabして項目全体が段を移っても同じです。
+    // 続き行でShift+Tabしても項目は段を移らず、その行だけが戻ります。
     const continuation = "1. 一つ\n    1. 子\n       子の続き\n2. 二つ";
     expect(run(outdentList, continuation, continuation.indexOf("子の続き")).doc).toBe(
-      "1. 一つ\n2. 子\n   子の続き\n3. 二つ",
+      "1. 一つ\n    1. 子\n   子の続き\n2. 二つ",
     );
     // 空項目でEnterして1段戻った場合も、戻った段で振り直します。
     const empty = "1. 一つ\n    1. 子\n    2. \n2. 二つ";

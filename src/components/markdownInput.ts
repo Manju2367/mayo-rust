@@ -8,7 +8,6 @@ import {
 } from "@codemirror/state";
 import { ensureSyntaxTree, indentUnit } from "@codemirror/language";
 import { EditorView, ViewPlugin, keymap, type Command } from "@codemirror/view";
-import { indentLess, indentMore } from "@codemirror/commands";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 /**
@@ -78,10 +77,10 @@ export function parseListLine(text: string): ListLine | null {
 }
 
 /** 次のリスト項目の行頭記号（インデント込み）を作ります。 */
-function nextListMarker(list: ListLine): string {
-  if (list.kind === "task") return `${list.indent}- [ ] `;
-  if (list.kind === "ordered") return `${list.indent}${(list.number ?? 1) + 1}${list.delimiter} `;
-  return `${list.indent}- `;
+function nextListMarker(list: ListLine, indent = list.indent): string {
+  if (list.kind === "task") return `${indent}- [ ] `;
+  if (list.kind === "ordered") return `${indent}${(list.number ?? 1) + 1}${list.delimiter} `;
+  return `${indent}- `;
 }
 
 /** 行頭インデントを表示上の入れ子段数に直します（タブは1段）。 */
@@ -95,10 +94,14 @@ export function listIndentLevel(indent: string): number {
 export interface ContinuationLineInfo {
   /** 親リスト項目の行番号です。 */
   parentLineNumber: number;
-  /** 行頭の半角スペースの数です（親項目の本文開始位置と一致します）。 */
+  /** 行頭の半角スペースの数です（親項目の本文開始位置＋追加段数×4）。 */
   indentLength: number;
-  /** 親項目の入れ子段数です。表示の左余白に使います。 */
+  /** 親項目の本文位置から追加で深くした段数です。 */
+  extraLevels: number;
+  /** 表示上の入れ子段数です（親項目の段数＋追加段数）。 */
   level: number;
+  /** 追加段がないときにShift+Tabで戻る行頭スペース数です。 */
+  outdentIndentLength: number;
 }
 
 /** 1行分のリスト判定です。入力補助とライブ表示で共有します。 */
@@ -115,9 +118,11 @@ export interface AnalyzedListLine {
  * 全行について、リスト項目か続き行かを判定します。
  * 入力側と表示側で判定がずれないよう、この1か所だけが判定を持ちます。
  *
- * 続き行は、まだ閉じていないリスト項目のうち、本文開始位置
- * （インデント＋記号幅）が行頭の半角スペース数と一致する項目の
- * 続き行として判定します。入れ子の項目を挟んで親項目の続き行に
+ * 続き行は、まだ閉じていないリスト項目のうち、行頭の半角スペース数が
+ * 本文開始位置（インデント＋記号幅）か、そこから1段（4スペース）単位で
+ * 深くした位置に一致する項目の続き行として判定します。続き行だけを
+ * Tabで深くした場合も、スペースが見える通常の字下げではなく、
+ * 続き行として表示・入力の両方で扱うためです。入れ子の項目を挟んで親項目の続き行に
  * なる場合は、親項目の文脈が残っているため判定できます。
  * 一方、浅い項目・別種類の項目・親項目の続き行などで閉じた
  * 深い項目の文脈は捨てるため、その項目の本文開始位置に合わせた
@@ -140,16 +145,36 @@ export function analyzeListLines(doc: Text): AnalyzedListLine[] {
     /** 本文開始位置（インデント＋記号幅）です。 */
     contentIndent: number;
     level: number;
+    /** この項目の続き行を1段浅くしたときの行頭スペース数です。 */
+    shallowerIndent: number;
   }
   const analyzed: AnalyzedListLine[] = [];
   const stack: ListContext[] = [];
 
-  /** 本文開始位置が一致する、最も深い（最後に開いた）文脈を探します。 */
+  /**
+   * 続き行の位置に合う、最も深い（最後に開いた）文脈を探します。
+   * 本文開始位置ちょうどか、そこから1段単位で深い位置が対象です。
+   * 入れ子項目の本文位置と親項目の追加段が重なる場合は、
+   * より深い入れ子項目を優先します。
+   */
   function findContext(indentLength: number): number {
     for (let index = stack.length - 1; index >= 0; index -= 1) {
-      if (stack[index].contentIndent === indentLength) return index;
+      const extra = indentLength - stack[index].contentIndent;
+      if (extra >= 0 && extra % LIST_INDENT_SPACES === 0) return index;
     }
     return -1;
+  }
+
+  /** 文脈と行頭スペース数から、続き行判定を作ります。 */
+  function continuationInfo(context: ListContext, indentLength: number): ContinuationLineInfo {
+    const extraLevels = (indentLength - context.contentIndent) / LIST_INDENT_SPACES;
+    return {
+      parentLineNumber: context.lineNumber,
+      indentLength,
+      extraLevels,
+      level: context.level + extraLevels,
+      outdentIndentLength: context.shallowerIndent,
+    };
   }
 
   for (let lineNumber = 1; lineNumber <= doc.lines; lineNumber += 1) {
@@ -173,11 +198,7 @@ export function analyzeListLines(doc: Text): AnalyzedListLine[] {
       analyzed.push({
         lineNumber,
         list: null,
-        continuation: {
-          parentLineNumber: context.lineNumber,
-          indentLength: indent.length,
-          level: context.level,
-        },
+        continuation: continuationInfo(context, indent.length),
       });
       continue;
     }
@@ -192,6 +213,7 @@ export function analyzeListLines(doc: Text): AnalyzedListLine[] {
         indentLength: list.indent.length,
         contentIndent: list.markerLength,
         level: listIndentLevel(list.indent),
+        shallowerIndent: stack[stack.length - 1]?.contentIndent ?? 0,
       });
       analyzed.push({ lineNumber, list, continuation: null });
       continue;
@@ -209,11 +231,7 @@ export function analyzeListLines(doc: Text): AnalyzedListLine[] {
     analyzed.push({
       lineNumber,
       list: null,
-      continuation: {
-        parentLineNumber: context.lineNumber,
-        indentLength,
-        level: context.level,
-      },
+      continuation: continuationInfo(context, indentLength),
     });
   }
   return analyzed;
@@ -265,7 +283,11 @@ export const continueList: Command = (view) => {
         scrollIntoView: true,
       });
     } else {
-      const marker = nextListMarker(continuationParent(analyzed, continuation));
+      const parent = continuationParent(analyzed, continuation);
+      const marker = nextListMarker(
+        parent,
+        parent.indent + " ".repeat(continuation.extraLevels * LIST_INDENT_SPACES),
+      );
       const insert = `\n${marker}`;
       view.dispatch({
         changes: { from: range.from, insert },
@@ -489,41 +511,120 @@ function itemBlockEnd(analyzed: AnalyzedListLine[], itemLineNumber: number): num
 }
 
 /**
- * 項目全体（項目行＋続き行全部と、入れ子の項目）のインデントを
- * 1段増減します。項目行で押しても続き行で押しても同じ範囲が動くため、
- * 続き行の本文位置が項目とずれることがありません。
- * 戻す幅は項目のインデントに合わせます（タブ終わりなら1文字、
- * スペースなら最大で1段分）。最上位の項目では何もせず、処理済みに
- * してタブ文字の挿入へ落としません。
+ * Tab / Shift+Tabで1行分を増減する量です。
+ * 正なら行頭へ入れる半角スペース数、負なら行頭から消す文字数です。
+ * リスト文脈の1段は常に半角スペース4つで、タブ文字は入れません。
+ * 通常行だけは従来通りタブ文字を入れるため、この対象にはしません。
  */
-function indentItemBlock(
-  view: EditorView,
+type IndentTargets = Map<number, number>;
+
+/** 行頭の空白を1段分（タブ1個、または半角スペース最大4個）消す文字数を返します。 */
+function outdentWidth(text: string): number {
+  let width = 0;
+  let length = 0;
+  for (const char of text) {
+    if (char === "\t") {
+      if (width > 0) break;
+      return 1;
+    }
+    if (char !== " " || width >= LIST_INDENT_SPACES) break;
+    width += 1;
+    length += 1;
+  }
+  return length;
+}
+
+/**
+ * 項目全体（項目行＋続き行全部と、入れ子の項目）を増減する対象に加えます。
+ * 項目行でTab / Shift+Tabしたときと、複数行選択に項目行が含まれるときに使います。
+ * 戻す幅は項目のインデントに合わせます（タブ終わりなら1文字、
+ * スペースなら最大で1段分）。最上位の項目では全体を動かしません。
+ * 既に対象に入っている行は、親項目の全体に含まれる入れ子などを
+ * 二重に増減しないよう上書きしません。
+ */
+function addItemBlockTargets(
+  doc: Text,
   analyzed: AnalyzedListLine[],
   itemLineNumber: number,
   direction: 1 | -1,
-): boolean {
-  const { state } = view;
+  targets: IndentTargets,
+): void {
   const item = analyzed[itemLineNumber - 1].list;
-  if (!item) return false;
-  if (direction === -1 && item.indent.length === 0) return true;
-
-  const endLineNumber = itemBlockEnd(analyzed, itemLineNumber);
+  if (!item || targets.has(itemLineNumber)) return;
   const dedent = item.indent.endsWith("\t") ? 1 : Math.min(LIST_INDENT_SPACES, item.indent.length);
-  const changes: TextChange[] = [];
-  // 選択位置を、変更後の同じ文字の位置へ移すための行ごとの増減です。
-  const lineDeltas: { from: number; delta: number }[] = [];
+  const endLineNumber = itemBlockEnd(analyzed, itemLineNumber);
   for (let lineNumber = itemLineNumber; lineNumber <= endLineNumber; lineNumber += 1) {
-    const line = state.doc.line(lineNumber);
+    if (targets.has(lineNumber)) continue;
     if (direction === 1) {
-      changes.push({ from: line.from, insert: " ".repeat(LIST_INDENT_SPACES) });
-      lineDeltas.push({ from: line.from, delta: LIST_INDENT_SPACES });
+      targets.set(lineNumber, LIST_INDENT_SPACES);
+    } else if (item.indent.length === 0) {
+      // 最上位では項目全体を動かさず、続き行だけが浅くなることも防ぎます。
+      targets.set(lineNumber, 0);
     } else {
-      const leadingWhitespace = /^[ \t]*/.exec(line.text)?.[0].length ?? 0;
-      const remove = Math.min(dedent, leadingWhitespace);
-      if (remove > 0) changes.push({ from: line.from, to: line.from + remove });
-      lineDeltas.push({ from: line.from, delta: -remove });
+      const leadingWhitespace = /^[ \t]*/.exec(doc.line(lineNumber).text)?.[0].length ?? 0;
+      targets.set(lineNumber, -Math.min(dedent, leadingWhitespace));
     }
   }
+}
+
+/**
+ * 続き行1行だけを増減する対象に加えます。項目行は動かしません。
+ * 深くするときは1段分（4スペース）を足し、浅くするときは追加段を
+ * 1段戻します。追加段がない続き行を浅くすると、親項目のインデント位置まで
+ * 戻して平文（または親項目の続き行位置）にします。
+ */
+function addContinuationTarget(
+  analyzed: AnalyzedListLine[],
+  lineNumber: number,
+  direction: 1 | -1,
+  targets: IndentTargets,
+): void {
+  if (targets.has(lineNumber)) return;
+  const continuation = analyzed[lineNumber - 1].continuation;
+  if (!continuation) return;
+  if (direction === 1) {
+    targets.set(lineNumber, LIST_INDENT_SPACES);
+    return;
+  }
+  const remove =
+    continuation.extraLevels > 0
+      ? LIST_INDENT_SPACES
+      : continuation.indentLength - continuation.outdentIndentLength;
+  targets.set(lineNumber, -remove);
+}
+
+/** 通常行1行を複数行選択のインデント対象に加えます。空行は対象にしません。 */
+function addPlainLineTarget(
+  doc: Text,
+  lineNumber: number,
+  direction: 1 | -1,
+  targets: IndentTargets,
+): void {
+  if (targets.has(lineNumber)) return;
+  const line = doc.line(lineNumber);
+  if (line.text.trim() === "") {
+    targets.set(lineNumber, 0);
+    return;
+  }
+  targets.set(lineNumber, direction === 1 ? LIST_INDENT_SPACES : -outdentWidth(line.text));
+}
+
+/** 対象行の増減をまとめて適用し、選択位置を変更後の同じ文字へ移します。 */
+function applyIndentTargets(view: EditorView, targets: IndentTargets): boolean {
+  const { state } = view;
+  const changes: TextChange[] = [];
+  const lineDeltas: { from: number; delta: number }[] = [];
+  for (const [lineNumber, delta] of [...targets].sort(([a], [b]) => a - b)) {
+    if (delta === 0) continue;
+    const line = state.doc.line(lineNumber);
+    changes.push(
+      delta > 0
+        ? { from: line.from, insert: " ".repeat(delta) }
+        : { from: line.from, to: line.from - delta },
+    );
+    lineDeltas.push({ from: line.from, delta });
+  }
+  if (changes.length === 0) return true;
 
   function mapPosition(position: number): number {
     let mapped = position;
@@ -540,44 +641,108 @@ function indentItemBlock(
     return mapped;
   }
 
-  const range = state.selection.main;
   view.dispatch({
     changes,
-    selection: EditorSelection.range(mapPosition(range.anchor), mapPosition(range.head)),
+    selection: EditorSelection.create(
+      state.selection.ranges.map((range) =>
+        EditorSelection.range(mapPosition(range.anchor), mapPosition(range.head)),
+      ),
+      state.selection.mainIndex,
+    ),
     scrollIntoView: true,
   });
   return true;
 }
 
-/** 選択範囲が複数行にまたがるかを判定します。 */
-function selectionSpansLines(state: EditorState): boolean {
+/** 選択範囲に含まれる行番号を返します。行頭で終わる選択はその行を含めません。 */
+function selectedLineNumbers(state: EditorState): number[] {
+  const lineNumbers = new Set<number>();
+  for (const range of state.selection.ranges) {
+    const first = state.doc.lineAt(range.from).number;
+    let last = state.doc.lineAt(range.to).number;
+    if (range.to > range.from && range.to === state.doc.line(last).from) last -= 1;
+    for (let lineNumber = first; lineNumber <= last; lineNumber += 1) {
+      lineNumbers.add(lineNumber);
+    }
+  }
+  return [...lineNumbers].sort((a, b) => a - b);
+}
+
+/**
+ * 複数行選択のTab / Shift+Tabです。選択行ごとに同じ共通処理を通します。
+ * 項目行が含まれればその項目全体（続き行・入れ子含む）を増減し、
+ * 続き行だけの選択では選択した続き行それぞれを1段増減します。
+ * 通常行も1段分（4スペース）で増減し、タブ文字は入れません。
+ */
+function indentSelectedLines(view: EditorView, direction: 1 | -1): boolean {
+  const { state } = view;
+  const analyzed = analyzeListLines(state.doc);
+  const lineNumbers = selectedLineNumbers(state);
+  const targets: IndentTargets = new Map();
+
+  // 先に項目全体を対象にし、続き行が単体として二重に動かないようにします。
+  for (const lineNumber of lineNumbers) {
+    if (analyzed[lineNumber - 1].list) {
+      addItemBlockTargets(state.doc, analyzed, lineNumber, direction, targets);
+    }
+  }
+  for (const lineNumber of lineNumbers) {
+    if (targets.has(lineNumber)) continue;
+    if (analyzed[lineNumber - 1].continuation) {
+      addContinuationTarget(analyzed, lineNumber, direction, targets);
+    } else {
+      addPlainLineTarget(state.doc, lineNumber, direction, targets);
+    }
+  }
+  return applyIndentTargets(view, targets);
+}
+
+/** 選択が複数行にまたがるか、複数範囲あるかを判定します。 */
+function selectionCoversLines(state: EditorState): boolean {
+  if (state.selection.ranges.length > 1) return true;
   const { from, to } = state.selection.main;
   return state.doc.lineAt(from).number !== state.doc.lineAt(to).number;
 }
 
 /**
- * Tabでインデントします。
- * リスト項目・続き行では項目全体を1段深くします。リストの直下の行の
- * 行頭では、タブ文字ではなく続き行のインデント（親項目の本文開始位置に
- * 揃えたスペース）を入れます。入れた直後の行は続き行になるため、
- * もう一度Tabを押すと項目全体がさらに1段深くなります。
- * 複数行選択は選択行をまとめてインデントし、それ以外の行では
- * falseを返して従来のタブ文字挿入に任せます。
+ * Tab / Shift+Tabの共通処理です。経路は次の通りで、リスト文脈では
+ * 一貫して1段＝半角スペース4つのインデント増減として扱います。
+ *
+ * - 項目行（単一行）: 項目全体を1段増減
+ * - 続き行（単一行）: その行だけを1段増減。項目行は動かさない
+ * - リスト直下の行頭でTab: 続き行インデント（本文開始位置に揃えた
+ *   スペース）を入れる。もう一度Tabすると続き行としてその行だけ深くなる
+ * - 複数行選択: 選択行を共通処理で増減。項目行は項目全体へ広げる
+ * - 通常行（単一行）: falseを返し、従来のタブ文字挿入に任せる
  */
-export const indentList: Command = (view) => {
+function handleTab(view: EditorView, direction: 1 | -1): boolean {
   const { state } = view;
-  if (selectionSpansLines(state)) return indentMore(view);
+  if (selectionCoversLines(state)) return indentSelectedLines(view, direction);
+
   const range = state.selection.main;
   const line = state.doc.lineAt(range.from);
   const analyzed = analyzeListLines(state.doc);
   const { list, continuation } = analyzed[line.number - 1];
-  if (list) return indentItemBlock(view, analyzed, line.number, 1);
-  if (continuation) return indentItemBlock(view, analyzed, continuation.parentLineNumber, 1);
+  const targets: IndentTargets = new Map();
+  if (list) {
+    addItemBlockTargets(state.doc, analyzed, line.number, direction, targets);
+    return applyIndentTargets(view, targets);
+  }
+  if (continuation) {
+    addContinuationTarget(analyzed, line.number, direction, targets);
+    return applyIndentTargets(view, targets);
+  }
 
   // リストの直下の行頭です。直前の行が項目か続き行なら、その文脈の
   // 続き行インデントを入れます。既に字下げされている行や、空行・
   // 通常行を挟んだ行は対象にしません（続き行として判定されないため）。
-  if (range.empty && range.from === line.from && line.number > 1 && !/^[ \t]/.test(line.text)) {
+  if (
+    direction === 1 &&
+    range.empty &&
+    range.from === line.from &&
+    line.number > 1 &&
+    !/^[ \t]/.test(line.text)
+  ) {
     const previous = analyzed[line.number - 2];
     const indentLength = previous.list?.markerLength ?? previous.continuation?.indentLength;
     if (indentLength !== undefined) {
@@ -591,23 +756,13 @@ export const indentList: Command = (view) => {
     }
   }
   return false;
-};
+}
 
-/**
- * Shift+Tabでインデントを戻します。リスト項目・続き行では項目全体を
- * 1段浅くし、複数行選択は選択行をまとめて戻します。
- * 対象外の行では従来挙動に任せます。
- */
-export const outdentList: Command = (view) => {
-  const { state } = view;
-  if (selectionSpansLines(state)) return indentLess(view);
-  const line = state.doc.lineAt(state.selection.main.from);
-  const analyzed = analyzeListLines(state.doc);
-  const { list, continuation } = analyzed[line.number - 1];
-  if (list) return indentItemBlock(view, analyzed, line.number, -1);
-  if (continuation) return indentItemBlock(view, analyzed, continuation.parentLineNumber, -1);
-  return false;
-};
+/** Tabでインデントします。詳細はhandleTabの経路表を参照してください。 */
+export const indentList: Command = (view) => handleTab(view, 1);
+
+/** Shift+Tabでインデントを戻します。詳細はhandleTabの経路表を参照してください。 */
+export const outdentList: Command = (view) => handleTab(view, -1);
 
 /**
  * 指定範囲の番号リストを振り直す変更を作ります。
