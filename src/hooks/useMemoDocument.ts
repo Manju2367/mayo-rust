@@ -43,7 +43,9 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
   const [memo, setMemo] = useState("");
   const [savedMemo, setSavedMemo] = useState("");
   const [filename, setFilename] = useState<string | null>(null);
-  // ライブ表示するかどうかです。保存済みの拡張子と違う間は未保存として扱います。
+  // ライブ表示するかどうかです。既存メモでは保存済みの拡張子と違う間は
+  // 未保存として扱いますが、まだ保存されていない新規メモでは切り替え
+  // 自体は未保存にせず、初回保存時の拡張子へ反映します。
   const [isMarkdown, setIsMarkdown] = useState(false);
   const [savedIsMarkdown, setSavedIsMarkdown] = useState(false);
   const isMarkdownRef = useRef(false);
@@ -56,7 +58,7 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
   // メモを切り替えるたびに増やし、古い保存の完了が新しいメモの状態を上書きしないようにします。
   const documentGenerationRef = useRef(0);
 
-  const isDirty = memo !== savedMemo || isMarkdown !== savedIsMarkdown;
+  const isDirty = memo !== savedMemo || (filename !== null && isMarkdown !== savedIsMarkdown);
 
   /**
    * 保存処理を実行し、完了時にまだ同じメモを開いている場合だけ

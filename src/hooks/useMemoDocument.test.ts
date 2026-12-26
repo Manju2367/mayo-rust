@@ -327,6 +327,28 @@ describe("useMemoDocumentのMarkdown切り替え", () => {
     expect(result.current.isDirty).toBe(false);
   });
 
+  it("新規メモでは切り替え自体は未保存にならない", () => {
+    const { result } = setup();
+    act(() => result.current.toggleMarkdown());
+    expect(result.current.isMarkdown).toBe(true);
+    expect(result.current.isDirty).toBe(false);
+    // 切り替えただけなら、別のメモを開いても未保存確認になりません。
+    act(() => result.current.requestOpenNote({ filename: "次.txt", content: "次の内容" }));
+    expect(result.current.pendingAction).toBeNull();
+    expect(result.current.filename).toBe("次.txt");
+  });
+
+  it("新規メモで切り替えて本文を書くと本文分だけ未保存になる", () => {
+    const { result } = setup();
+    act(() => result.current.toggleMarkdown());
+    act(() => result.current.setMemo("買い物"));
+    expect(result.current.isDirty).toBe(true);
+    // 本文を消せば、切り替え状態が残っていても未保存ではなくなります。
+    act(() => result.current.setMemo(""));
+    expect(result.current.isDirty).toBe(false);
+    expect(result.current.isMarkdown).toBe(true);
+  });
+
   it("未保存の新規メモで切り替えると初回保存が.mdになる", async () => {
     saveNoteMock.mockResolvedValue("買い物.md");
     const { result, editorValue } = setup();
