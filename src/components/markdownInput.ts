@@ -226,6 +226,56 @@ export const removeListMarker: Command = (view) => {
   return true;
 };
 
+/**
+ * リスト行・続き行の本文開始位置を返します。対象外の行ではnullです。
+ * 記号領域と続き行インデントは固定幅の余白で表示され、その中では
+ * カーソル位置が変わっても見た目の位置が変わりません。
+ */
+function listContentStart(state: EditorState, lineNumber: number): number | null {
+  const line = state.doc.line(lineNumber);
+  const list = parseListLine(line.text);
+  if (list) return line.from + list.markerLength;
+  const continuation = findContinuationParent(state, lineNumber);
+  if (continuation) return line.from + continuation.indentLength;
+  return null;
+}
+
+/**
+ * ←キーで、リスト記号や続き行インデントの中を1文字ずつ進まずに
+ * 前の行末へ移動します。カーソル行では記号が通常テキストとして
+ * 見えるため、そのままでは記号の中に入っても見た目が動かず、
+ * 押しても何も起きていないように見えます。本文先頭・記号の中・
+ * 行頭のどこからでも、1回で前の行末へ行きます。先頭行では行頭へ
+ * 寄せます。選択範囲がある・対象外の場合は通常の移動に任せます。
+ */
+export const moveLeftAcrossListMarker: Command = (view) => {
+  const { state } = view;
+  const range = state.selection.main;
+  if (!range.empty) return false;
+  const line = state.doc.lineAt(range.from);
+  const contentStart = listContentStart(state, line.number);
+  if (contentStart === null || range.from > contentStart) return false;
+  const target = line.number > 1 ? state.doc.line(line.number - 1).to : line.from;
+  if (target === range.from) return true;
+  view.dispatch({ selection: { anchor: target }, scrollIntoView: true });
+  return true;
+};
+
+/**
+ * →キーで、記号や続き行インデントの中にいるカーソルを本文先頭へ
+ * 1回で移動します（←の逆向きです）。対象外は通常の移動に任せます。
+ */
+export const moveRightAcrossListMarker: Command = (view) => {
+  const { state } = view;
+  const range = state.selection.main;
+  if (!range.empty) return false;
+  const line = state.doc.lineAt(range.from);
+  const contentStart = listContentStart(state, line.number);
+  if (contentStart === null || range.from >= contentStart) return false;
+  view.dispatch({ selection: { anchor: contentStart }, scrollIntoView: true });
+  return true;
+};
+
 /** 選択範囲が複数行にまたがるか、カーソル行がリスト項目かを判定します。 */
 function shouldIndent(state: EditorState): boolean {
   const { from, to } = state.selection.main;
@@ -499,6 +549,8 @@ export function markdownInput(onHoverLink?: LinkHoverHandler): Extension {
         { key: "Enter", run: continueList },
         { key: "Shift-Enter", run: insertListContinuation },
         { key: "Backspace", run: removeListMarker },
+        { key: "ArrowLeft", run: moveLeftAcrossListMarker },
+        { key: "ArrowRight", run: moveRightAcrossListMarker },
         { key: "Tab", run: indentList },
         { key: "Shift-Tab", run: outdentList },
       ]),

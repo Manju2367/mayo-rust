@@ -486,7 +486,10 @@ html[data-theme="dark"] .memo-search-icon {
   cursor: pointer;
 }
 
+/* MDラベルは灰色ではなく、リンクと同じアクセント系の淡い色にします。 */
 .note-md-badge {
   margin-inline-start: var(--spacing-2);
   vertical-align: middle;
+  background-color: var(--color-accent-muted);
+  color: var(--color-text-accent);
 }
