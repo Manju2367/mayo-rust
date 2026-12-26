@@ -263,7 +263,11 @@ export const moveLeftAcrossListMarker: Command = (view) => {
 
 /**
  * →キーで、記号や続き行インデントの中にいるカーソルを本文先頭へ
- * 1回で移動します（←の逆向きです）。対象外は通常の移動に任せます。
+ * 1回で移動します（←の逆向きです）。
+ * 行末から次行がリスト行・続き行の場合も、次行の行頭で止まらず
+ * 本文先頭へ直接行きます。行頭に止まると見た目は本文先頭にいるのに
+ * 次の→が隠れた記号・インデントを飛ぶだけになり、動いていないように
+ * 見えるためです。対象外は通常の移動に任せます。
  */
 export const moveRightAcrossListMarker: Command = (view) => {
   const { state } = view;
@@ -271,9 +275,18 @@ export const moveRightAcrossListMarker: Command = (view) => {
   if (!range.empty) return false;
   const line = state.doc.lineAt(range.from);
   const contentStart = listContentStart(state, line.number);
-  if (contentStart === null || range.from >= contentStart) return false;
-  view.dispatch({ selection: { anchor: contentStart }, scrollIntoView: true });
-  return true;
+  if (contentStart !== null && range.from < contentStart) {
+    view.dispatch({ selection: { anchor: contentStart }, scrollIntoView: true });
+    return true;
+  }
+  if (range.from === line.to && line.number < state.doc.lines) {
+    const nextContentStart = listContentStart(state, line.number + 1);
+    if (nextContentStart !== null) {
+      view.dispatch({ selection: { anchor: nextContentStart }, scrollIntoView: true });
+      return true;
+    }
+  }
+  return false;
 };
 
 /** 選択範囲が複数行にまたがるか、カーソル行がリスト項目かを判定します。 */

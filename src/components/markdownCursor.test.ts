@@ -72,6 +72,18 @@ describe("リストでのカーソル移動", () => {
     expect(pressArrow("前行\n- リスト項目", 5, "ArrowRight")).toBe(6);
   });
 
+  it("前行末から→1回で次行の本文先頭へ行く", () => {
+    // 続き行: "- aaa" の行末は5、続き行の本文先頭は8です。
+    expect(pressArrow("- aaa\n  aaa", 5, "ArrowRight")).toBe(8);
+    // リスト項目: 前行末は2、本文先頭は5です。
+    expect(pressArrow("前行\n- 項目", 2, "ArrowRight")).toBe(5);
+    expect(pressArrow("前行\n1. 番号", 2, "ArrowRight")).toBe(6);
+    expect(pressArrow("前行\n- [ ] 未完", 2, "ArrowRight")).toBe(9);
+    expect(pressArrow("前行\n    - 入れ子", 2, "ArrowRight")).toBe(9);
+    // 通常行へは従来通り次行の行頭へ行きます。
+    expect(pressArrow("前行\n本文", 2, "ArrowRight")).toBe(3);
+  });
+
   it("先頭行のリストでは←で記号の中を進まず行頭に寄る", () => {
     expect(pressArrow("- 項目", 2, "ArrowLeft")).toBe(0);
     expect(pressArrow("- 項目", 0, "ArrowLeft")).toBe(0);
