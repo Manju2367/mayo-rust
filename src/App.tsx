@@ -72,7 +72,13 @@ function App() {
     onShowMemo: () => setCurrentPage("memo"),
     onOpenNote: (note, searchQuery) => {
       if (!searchQuery) return false;
-      return searchRef.current?.openSearchWithQuery(searchQuery, note.content) ?? false;
+      return (
+        searchRef.current?.openSearchWithQuery(
+          searchQuery,
+          note.content,
+          note.filename.toLowerCase().endsWith(".md"),
+        ) ?? false
+      );
     },
   });
   const {
@@ -87,7 +93,7 @@ function App() {
     cancelPendingInstall,
     dismissUpdateError,
   } = useAppUpdate();
-  const search = useMemoSearch(memo, { editor: editorRef });
+  const search = useMemoSearch(memo, isMarkdown, { editor: editorRef });
   // useMemoDocumentのコールバックから最新の検索操作を呼ぶためのrefです。
   const searchRef = useRef<typeof search | null>(null);
   searchRef.current = search;
@@ -240,7 +246,12 @@ function App() {
               </HStack>
               <HStack className="memo-file-heading" gap={2}>
                 <HStack className="memo-file-info" gap={2} vAlign="end">
-                  <Text>{filename ?? "新規メモ"}</Text>
+                  <Text>{filename ? filename.replace(/\.(?:txt|md)$/i, "") : "新規メモ"}</Text>
+                  <Badge
+                    label={isMarkdown ? "MD" : "TXT"}
+                    variant="neutral"
+                    className={isMarkdown ? "note-md-badge memo-format-badge" : "memo-format-badge"}
+                  />
                   {isDirty ? (
                     <Badge label="＊ 未保存" variant="red" />
                   ) : (

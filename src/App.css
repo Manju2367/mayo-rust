@@ -493,3 +493,9 @@ html[data-theme="dark"] .memo-search-icon {
   background-color: var(--color-accent-muted);
   color: var(--color-text-accent);
 }
+
+/* ヘッダーのMD/TXTラベルです。MDは一覧と同じアクセント系の色にします。 */
+.memo-format-badge {
+  margin-inline-start: 0;
+  flex: none;
+}
