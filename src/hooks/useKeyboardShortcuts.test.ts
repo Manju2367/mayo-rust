@@ -3,7 +3,10 @@ import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 
-function setup(currentPage: "memo" | "list", onSearchKeyDown: (event: KeyboardEvent) => boolean = () => false) {
+function setup(
+  currentPage: "memo" | "list",
+  onSearchKeyDown: (event: KeyboardEvent) => boolean = () => false,
+) {
   return renderHook(() =>
     useKeyboardShortcuts({
       currentPage,
