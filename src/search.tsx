@@ -6,13 +6,16 @@ export interface SearchMatch {
   end: number;
 }
 
+/** 一致がないことを表す共有の空配列です。毎描画で新しい配列を作らないために使います。 */
+export const EMPTY_MATCHES: SearchMatch[] = [];
+
 /**
  * Returns the UTF-16 ranges of case-insensitive matches in the memo text.
  * markdownがtrueのときは、ライブ表示で隠れている記号に触れる一致を除きます。
  * 隠れる範囲の判定は表示側と共通の markdownElements に一本化しています。
  */
 export function findMatches(text: string, query: string, markdown = false): SearchMatch[] {
-  if (query === "") return [];
+  if (query === "") return EMPTY_MATCHES;
   const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const matcher = new RegExp(escapedQuery, "giu");
   const matches = Array.from(text.matchAll(matcher), (match) => ({

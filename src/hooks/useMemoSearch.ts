@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { findMatches } from "../search";
+import { EMPTY_MATCHES, findMatches } from "../search";
 import type { MemoEditorHandle } from "../components/MemoEditor";
 
 interface MemoSearchRefs {
@@ -30,9 +30,11 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
   const selectOnOpenRef = useRef(true);
   const isReplaceOpenRef = useRef(isReplaceOpen);
 
+  // 検索を閉じている間は一致を計算しません。検索語が残っていても
+  // 打鍵ごとに本文全体の検索（.mdではMarkdownパースまで）を走らせないためです。
   const matches = useMemo(
-    () => findMatches(memo, searchQuery, isMarkdown),
-    [memo, searchQuery, isMarkdown],
+    () => (isSearchOpen ? findMatches(memo, searchQuery, isMarkdown) : EMPTY_MATCHES),
+    [isSearchOpen, memo, searchQuery, isMarkdown],
   );
   const selectedMatchIndex = matches.length === 0 ? 0 : activeMatchIndex % matches.length;
   isSearchOpenRef.current = isSearchOpen;
@@ -114,10 +116,17 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
     }
   }
 
+  // 操作の時点の一致です。検索を閉じている間はmatchesを計算しないため、
+  // 操作が呼ばれたときだけその場で求めます（通常は検索バー表示中だけ呼ばれます）。
+  function currentMatches() {
+    return isSearchOpen ? matches : findMatches(memo, searchQuery, isMarkdown);
+  }
+
   /** Moves the active match by one result, wrapping at either end. */
   function moveSearchMatch(direction: -1 | 1) {
-    if (matches.length === 0) return;
-    setActiveMatchIndex((index) => (index + direction + matches.length) % matches.length);
+    const current = currentMatches();
+    if (current.length === 0) return;
+    setActiveMatchIndex((index) => (index + direction + current.length) % current.length);
   }
 
   /** エディタの範囲を置き換えます（undo履歴に乗ります）。 */
@@ -127,26 +136,28 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
 
   /** 選択中の一致を置換後の文字列へ置き換えます（空文字なら削除）。 */
   function replaceCurrentMatch() {
-    const match = matches[selectedMatchIndex];
+    const current = currentMatches();
+    const match = current[selectedMatchIndex];
     if (!match) return;
     if (!insertMemoText(match.start, match.end, replaceText)) return;
     const nextMemo = `${memo.slice(0, match.start)}${replaceText}${memo.slice(match.end)}`;
     const nextMatches = findMatches(nextMemo, searchQuery, isMarkdown);
-    const nextMatch = matches[selectedMatchIndex + 1];
+    const nextMatch = current[selectedMatchIndex + 1];
     const nextMatchStart = nextMatch
       ? nextMatch.start + replaceText.length - (match.end - match.start)
-      : matches[0]?.start;
+      : current[0]?.start;
     const nextIndex = nextMatches.findIndex((next) => next.start === nextMatchStart);
     setActiveMatchIndex(nextIndex === -1 ? 0 : nextIndex);
   }
 
   /** すべての一致を置換後の文字列へ置き換えます（空文字なら削除）。 */
   function replaceAllMatches() {
-    if (matches.length === 0) return;
+    const current = currentMatches();
+    if (current.length === 0) return;
     // 隠れたMarkdown記号に触れる一致はmatchesに入っていないため、
     // 一致範囲だけを後ろから置き換えて記号を壊さないようにします。
     let nextMemo = memo;
-    for (const match of [...matches].reverse()) {
+    for (const match of [...current].reverse()) {
       nextMemo = `${nextMemo.slice(0, match.start)}${replaceText}${nextMemo.slice(match.end)}`;
     }
     if (!insertMemoText(0, memo.length, nextMemo)) return;
