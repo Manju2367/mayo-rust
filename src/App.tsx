@@ -227,17 +227,24 @@ function App() {
                       )}
                       {isUpdateReady && (
                         <Button
+                          tabIndex={-1}
                           label="更新する"
                           variant="primary"
                           onClick={() => void installUpdate()}
                         />
                       )}
                       {updateError && (
-                        <Button label="閉じる" variant="secondary" onClick={dismissUpdateError} />
+                        <Button
+                          tabIndex={-1}
+                          label="閉じる"
+                          variant="secondary"
+                          onClick={dismissUpdateError}
+                        />
                       )}
                     </HStack>
                   )}
                   <Button
+                    tabIndex={-1}
                     className="theme-toggle"
                     label={
                       themeMode === "light" ? "ダークモードに切り替え" : "ライトモードに切り替え"
@@ -311,6 +318,7 @@ function App() {
             {currentPage === "memo" && (
               <HStack gap={1} vAlign="center">
                 <Button
+                  tabIndex={-1}
                   className="memo-font-reset"
                   label="文字倍率を100%に戻す"
                   isIconOnly
@@ -319,6 +327,8 @@ function App() {
                   size="sm"
                   onClick={resetZoom}
                 />
+                {/* スライダーのつまみはAstryx側でtabIndexが固定され外せないため、
+                    Tabで到達しないようuseKeyboardShortcuts側で止めています。 */}
                 <Slider
                   label="文字倍率"
                   isLabelHidden

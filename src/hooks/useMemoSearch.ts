@@ -195,14 +195,13 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
         toggleReplaceButton.current,
       ].filter((element): element is HTMLButtonElement | HTMLInputElement => element !== null);
       if (focusable.length === 0) return false;
-      event.preventDefault();
       const currentIndex = focusable.findIndex((element) => element === document.activeElement);
+      // 検索バーの外（エディタなど）にフォーカスがあるときは循環させません。
+      // エディタ編集中のTabはタブ文字・インデントとして働くのが正しいためです。
+      if (currentIndex === -1) return false;
+      event.preventDefault();
       const nextIndex =
-        currentIndex === -1
-          ? event.shiftKey
-            ? focusable.length - 1
-            : 0
-          : (currentIndex + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length;
+        (currentIndex + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length;
       focusable[nextIndex]?.focus();
       return true;
     }
