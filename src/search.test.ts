@@ -83,6 +83,18 @@ describe("findMatchesのMarkdown表示", () => {
     expect(findMatches(memo, "example.com")).toHaveLength(1);
   });
 
+  it("引用内・親のない深い字下げ・段落直後の番号は生テキストのまま対象", () => {
+    expect(findMatches("> - [] 項目", "-", true)).toHaveLength(1);
+    expect(findMatches("> - [] 項目", "[]", true)).toHaveLength(1);
+    expect(findMatches("> 1. 項目", "1", true)).toHaveLength(1);
+    expect(findMatches("    - 項目", "-", true)).toHaveLength(1);
+    expect(findMatches("\t- 項目", "-", true)).toHaveLength(1);
+    expect(findMatches("文章\n2. 項目", "2", true)).toHaveLength(1);
+    // 通常のリスト記号は従来通り対象外です。
+    expect(findMatches("- 親\n    - 子", "-", true)).toEqual([]);
+    expect(findMatches("文章\n1. 項目", "1", true)).toEqual([]);
+  });
+
   it("描画しない記法は生テキストのまま対象", () => {
     const raw = "```\n# コード\n```\n__太字__";
     expect(findMatches(raw, "#", true)).toHaveLength(1);

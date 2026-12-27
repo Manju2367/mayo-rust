@@ -121,6 +121,26 @@ describe("markdownLivePreviewの装飾", () => {
     expect(collected.some((d) => d.className?.includes("memo-md-heading"))).toBe(false);
   });
 
+  it("引用内・親のない深い字下げ・段落直後の番号は生テキストのままにする", () => {
+    const docs = [
+      "> - [] 項目",
+      "> - 項目",
+      "> 1. 項目",
+      "    - 項目",
+      "\t- 項目",
+      "文章\n2. 項目",
+    ];
+    for (const doc of docs) {
+      const { collected } = decorationsAt(doc, doc.length);
+      expect(hiddenRanges(doc, doc.length)).toEqual([]);
+      expect(collected.some((d) => d.hasWidget)).toBe(false);
+      expect(collected.some((d) => d.className?.includes("memo-md-list-line"))).toBe(false);
+      expect(
+        analyzeListLines(EditorState.create({ doc }).doc).every((line) => line.list === null),
+      ).toBe(true);
+    }
+  });
+
   it("カーソル時に見える記号には薄くするクラスが付く", () => {
     const doc = "# 見出し **太字**と[文字](https://example.com)\n- [ ] 未完";
     const markersAt = (cursor: number) =>

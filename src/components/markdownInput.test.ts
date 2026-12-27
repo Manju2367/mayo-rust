@@ -3,6 +3,7 @@ import { history, undo } from "@codemirror/commands";
 import type { Command, EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import {
+  analyzeListLines,
   continueList,
   findLinkUrlAt,
   indentList,
@@ -61,6 +62,36 @@ describe("parseListLine", () => {
   });
 });
 
+describe("analyzeListLines（対象記法外の生テキスト統一）", () => {
+  const listKinds = (doc: string) =>
+    analyzeListLines(EditorState.create({ doc }).doc).map((line) => line.list?.kind ?? null);
+
+  it("引用内リストはリスト項目にしない", () => {
+    for (const doc of ["> - [] 項目", "> - 項目", "> 1. 項目"]) {
+      expect(listKinds(doc)).toEqual([null]);
+      expect(run(continueList, doc, doc.length).handled).toBe(false);
+    }
+  });
+
+  it("親のない深い字下げはリスト項目にしない", () => {
+    for (const doc of ["    - 項目", "\t- 項目", "    1. 項目", "    - [ ] 項目"]) {
+      expect(listKinds(doc)).toEqual([null]);
+      expect(run(continueList, doc, doc.length).handled).toBe(false);
+    }
+    // 親項目や空行を挟んだ親文脈がある入れ子は従来通りです。
+    expect(listKinds("- 親\n    - 子")).toEqual(["bullet", "bullet"]);
+    expect(listKinds("- 親\n\n    - 子")).toEqual(["bullet", null, "bullet"]);
+  });
+
+  it("段落直後の番号リストは1から始まる場合だけリスト項目にする", () => {
+    expect(listKinds("文章\n2. 項目\n3. 次")).toEqual([null, null, null]);
+    expect(run(continueList, "文章\n2. 項目", "文章\n2. 項目".length).handled).toBe(false);
+    expect(listKinds("文章\n1. 項目")).toEqual([null, "ordered"]);
+    expect(listKinds("# 見出し\n2. 項目")).toEqual([null, "ordered"]);
+    expect(listKinds("文章\n\n2. 項目")).toEqual([null, null, "ordered"]);
+  });
+});
+
 describe("continueList（Enterでリスト継続）", () => {
   it("箇条書きは次の項目を挿入する", () => {
     const result = run(continueList, "- りんご", 5);
@@ -81,7 +112,8 @@ describe("continueList（Enterでリスト継続）", () => {
   });
 
   it("インデントを維持する", () => {
-    expect(run(continueList, "    - 子項目", 9).doc).toBe("    - 子項目\n    - ");
+    const doc = "- 親\n    - 子項目";
+    expect(run(continueList, doc, doc.length).doc).toBe("- 親\n    - 子項目\n    - ");
   });
 
   it("空の項目でEnterすると記号を消してリストを終了する", () => {
@@ -91,11 +123,13 @@ describe("continueList（Enterでリスト継続）", () => {
   });
 
   it("インデントのある空項目では1段（4スペース）戻す", () => {
-    const result = run(continueList, "        - ", 10);
-    expect(result.doc).toBe("    - ");
-    expect(result.anchor).toBe(6);
+    const doc = "- 親\n    - 子\n        - ";
+    const result = run(continueList, doc, doc.length);
+    expect(result.doc).toBe("- 親\n    - 子\n    - ");
+    expect(result.anchor).toBe(result.doc.length);
     // 1段だけの空項目では最上位の項目に戻ります。
-    expect(run(continueList, "    - ", 6).doc).toBe("- ");
+    const oneLevel = "- 親\n    - ";
+    expect(run(continueList, oneLevel, oneLevel.length).doc).toBe("- 親\n- ");
   });
 
   it("リスト行でなければ通常の改行に任せる", () => {
@@ -194,7 +228,8 @@ describe("continueList（Enterでリスト継続）", () => {
 describe("indentList / outdentList（Tab / Shift+Tab）", () => {
   it("リスト行を4スペース単位でインデントする", () => {
     expect(run(indentList, "- 項目", 4).doc).toBe("    - 項目");
-    expect(run(outdentList, "    - 項目", 8).doc).toBe("- 項目");
+    const nested = "- 親\n    - 項目";
+    expect(run(outdentList, nested, nested.length).doc).toBe("- 親\n- 項目");
   });
 
   it("複数行選択をまとめてインデントする", () => {
@@ -352,9 +387,9 @@ describe("insertListContinuation（Shift+Enterで続き行）", () => {
   });
 
   it("入れ子の項目ではインデント込みで揃える", () => {
-    const doc = "    - 子項目";
+    const doc = "- 親\n    - 子項目";
     const result = run(insertListContinuation, doc, doc.length);
-    expect(result.doc).toBe("    - 子項目\n      ");
+    expect(result.doc).toBe("- 親\n    - 子項目\n      ");
     expect(result.anchor).toBe(result.doc.length);
   });
 
@@ -388,7 +423,8 @@ describe("removeListMarker（Backspaceでリスト解除）", () => {
   });
 
   it("番号リストとチェックボックスも解除し、インデントは残す", () => {
-    expect(run(removeListMarker, "    3. 項目", 7).doc).toBe("    項目");
+    const nested = "- 親\n    3. 項目";
+    expect(run(removeListMarker, nested, nested.length - 2).doc).toBe("- 親\n    項目");
     expect(run(removeListMarker, "- [x] 済み", 6).doc).toBe("済み");
     expect(run(removeListMarker, "- [] 済み", 5).doc).toBe("済み");
   });
