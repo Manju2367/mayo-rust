@@ -130,6 +130,11 @@ export interface AnalyzedListLine {
  * 続き行でない字下げ行・通常行を挟んだ場合も文脈は閉じます。
  * 空の続き行の後ろの続き行は、文脈が残っているため続き行です。
  *
+ * 対象記法外の形は生テキストに統一します。親のない4スペース以上の
+ * 字下げ（コードブロック）と、段落直後の1以外から始まる番号リストは、
+ * 表示・検索と同じくリスト項目として扱いません。引用内のリストは
+ * 行頭が「>」のため、そもそもリスト行として分解されません。
+ *
  * 続き行のインデントはShift+Enterが入れる半角スペースだけを対象にします。
  * タブも数えると、例えば箇条書きの下でタブを2回打った行が
  * 本文開始位置（2文字）と一致して続き行と誤判定され、
@@ -150,6 +155,30 @@ export function analyzeListLines(doc: Text): AnalyzedListLine[] {
   }
   const analyzed: AnalyzedListLine[] = [];
   const stack: ListContext[] = [];
+  // 空行を挟んでも、入れ子項目の親文脈だけは残します。
+  // 続き行の判定には使わないため、通常の文脈とは分けて持ちます。
+  let separatedStack: ListContext[] = [];
+  // 段落直後の番号リスト判定に使います。
+  let previousLineWasParagraph = false;
+
+  /** 行頭の空白を表示幅に直します（タブは次の4の倍数まで進みます）。 */
+  function indentWidth(indent: string): number {
+    let width = 0;
+    for (const char of indent) {
+      width += char === "\t" ? LIST_INDENT_SPACES - (width % LIST_INDENT_SPACES) : 1;
+    }
+    return width;
+  }
+
+  /** 段落として扱う行かどうかを返します。 */
+  function isParagraphLine(text: string): boolean {
+    const indent = /^[ \t]*/.exec(text)?.[0] ?? "";
+    if (indentWidth(indent) >= LIST_INDENT_SPACES) return false;
+    if (/^ {0,3}#{1,6}(?:[ \t]|$)/.test(text)) return false;
+    if (/^ {0,3}(?:`{3,}|~{3,})/.test(text)) return false;
+    if (/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(text)) return false;
+    return true;
+  }
 
   /**
    * 続き行の位置に合う、最も深い（最後に開いた）文脈を探します。
@@ -188,10 +217,14 @@ export function analyzeListLines(doc: Text): AnalyzedListLine[] {
       const indent = /^( +)[\t ]*$/.exec(line.text)?.[1] ?? "";
       const contextIndex = indent.length === 0 ? -1 : findContext(indent.length);
       if (contextIndex === -1) {
+        if (stack.length > 0) separatedStack = [...stack];
         stack.length = 0;
+        previousLineWasParagraph = false;
         analyzed.push({ lineNumber, list: null, continuation: null });
         continue;
       }
+      separatedStack = [];
+      previousLineWasParagraph = false;
       const context = stack[contextIndex];
       // 続き行より深い項目の文脈は終わったものとして捨てます。
       stack.length = contextIndex + 1;
@@ -205,6 +238,23 @@ export function analyzeListLines(doc: Text): AnalyzedListLine[] {
 
     const list = parseListLine(line.text);
     if (list) {
+      const parentlessDeepIndent =
+        indentWidth(list.indent) >= LIST_INDENT_SPACES &&
+        stack.length === 0 &&
+        separatedStack.length === 0;
+      const orderedAfterParagraph =
+        list.kind === "ordered" &&
+        previousLineWasParagraph &&
+        !(list.number === 1 && list.numberLength === 1);
+      if (parentlessDeepIndent || orderedAfterParagraph) {
+        stack.length = 0;
+        separatedStack = [];
+        previousLineWasParagraph = !parentlessDeepIndent;
+        analyzed.push({ lineNumber, list: null, continuation: null });
+        continue;
+      }
+      separatedStack = [];
+      previousLineWasParagraph = false;
       while (stack.length > 0 && stack[stack.length - 1].indentLength >= list.indent.length) {
         stack.pop();
       }
@@ -223,9 +273,13 @@ export function analyzeListLines(doc: Text): AnalyzedListLine[] {
     const contextIndex = indentLength === 0 ? -1 : findContext(indentLength);
     if (contextIndex === -1) {
       stack.length = 0;
+      separatedStack = [];
+      previousLineWasParagraph = isParagraphLine(line.text);
       analyzed.push({ lineNumber, list: null, continuation: null });
       continue;
     }
+    separatedStack = [];
+    previousLineWasParagraph = false;
     const context = stack[contextIndex];
     stack.length = contextIndex + 1;
     analyzed.push({

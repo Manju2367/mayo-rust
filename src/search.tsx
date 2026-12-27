@@ -10,6 +10,7 @@ export interface SearchMatch {
 
 /** ライブ表示で描画せず、生テキストのまま見える記法のサブツリーです。 */
 const skippedNodes = new Set([
+  "Blockquote",
   "FencedCode",
   "CodeBlock",
   "Table",

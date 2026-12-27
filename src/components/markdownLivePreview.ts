@@ -138,6 +138,7 @@ class RawMarkerWidget extends WidgetType {
 
 /** 描画しない記法のサブツリーです。中身の強調なども装飾しません。 */
 const skippedNodes = new Set([
+  "Blockquote",
   "FencedCode",
   "CodeBlock",
   "Table",

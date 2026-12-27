@@ -61,8 +61,9 @@ describe("リストでのカーソル移動", () => {
     expect(pressArrow("前行\n1. 番号", 6, "ArrowLeft")).toBe(2);
     expect(pressArrow("前行\n- [ ] 未完", 9, "ArrowLeft")).toBe(2);
     expect(pressArrow("前行\n- [] 未完", 8, "ArrowLeft")).toBe(2);
-    expect(pressArrow("前行\n    - 入れ子", 9, "ArrowLeft")).toBe(2);
-    expect(pressArrow("前行\n    - 入れ子", 5, "ArrowLeft")).toBe(2);
+    // 入れ子は親項目がある文脈で確認します（前行末は4、本文先頭は11です）。
+    expect(pressArrow("- 前行\n    - 入れ子", 11, "ArrowLeft")).toBe(4);
+    expect(pressArrow("- 前行\n    - 入れ子", 7, "ArrowLeft")).toBe(4);
   });
 
   it("続き行の本文先頭・インデントの中から←1回で前行末へ行く", () => {
@@ -89,7 +90,7 @@ describe("リストでのカーソル移動", () => {
     expect(pressArrow("前行\n- 項目", 2, "ArrowRight")).toBe(5);
     expect(pressArrow("前行\n1. 番号", 2, "ArrowRight")).toBe(6);
     expect(pressArrow("前行\n- [ ] 未完", 2, "ArrowRight")).toBe(9);
-    expect(pressArrow("前行\n    - 入れ子", 2, "ArrowRight")).toBe(9);
+    expect(pressArrow("- 前行\n    - 入れ子", 4, "ArrowRight")).toBe(11);
     // 通常行へは従来通り次行の行頭へ行きます。
     expect(pressArrow("前行\n本文", 2, "ArrowRight")).toBe(3);
   });

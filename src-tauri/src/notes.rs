@@ -95,6 +95,16 @@ fn timestamp_title() -> String {
 /// 対象はライブ表示する記法（見出し・リスト・チェックボックス・太字・
 /// インラインコード・リンク）だけで、成立していない記号はそのまま残します。
 fn markdown_plain_text(first_line: &str) -> String {
+    // 引用と親のない深い字下げは対象記法外のため、記号もそのまま残します。
+    let indent_len = first_line
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .count();
+    let indent_width = indent_width(&first_line[..indent_len]);
+    let rest = &first_line[indent_len..];
+    if indent_width >= 4 || (indent_len <= 3 && rest.starts_with('>')) {
+        return first_line.trim().to_owned();
+    }
     let mut text = first_line.trim_start().to_owned();
 
     // 見出し（#〜###### の後に空白か行末）なら記号と閉じ記号を除きます。
@@ -485,6 +495,10 @@ fn markdown_visible_text(content: &str) -> String {
     let mut visible_lines = Vec::new();
     // 続き行判定のためのリスト文脈です（行頭インデント長、本文開始位置）。
     let mut list_stack: Vec<(usize, usize)> = Vec::new();
+    // 空行を挟んだ入れ子項目の親文脈です。続き行の判定には使いません。
+    let mut separated_by_blank = false;
+    // 段落直後の番号リスト判定に使います。
+    let mut previous_line_was_paragraph = false;
     let mut fence: Option<(char, usize)> = None;
 
     for line in content.lines() {
@@ -496,6 +510,7 @@ fn markdown_visible_text(content: &str) -> String {
             if closing >= fence_len && trimmed[closing..].trim().is_empty() {
                 fence = None;
             }
+            previous_line_was_paragraph = false;
             continue;
         }
         let fence_char = trimmed.chars().next().filter(|c| *c == '`' || *c == '~');
@@ -505,13 +520,26 @@ fn markdown_visible_text(content: &str) -> String {
                 fence = Some((fence_char, fence_len));
                 visible_lines.push(line.to_owned());
                 list_stack.clear();
+                separated_by_blank = false;
+                previous_line_was_paragraph = false;
                 continue;
             }
         }
         // 表・HTMLは描画しないため生テキストのままにします。
         if trimmed.starts_with('|') || trimmed.starts_with('<') {
+            previous_line_was_paragraph = trimmed.starts_with('|');
             visible_lines.push(line.to_owned());
             list_stack.clear();
+            separated_by_blank = false;
+            continue;
+        }
+        // 引用は対象記法外のため、中のリストも含めて生テキストにします。
+        let quote_indent = line.chars().take_while(|c| *c == ' ').count();
+        if quote_indent <= 3 && line[quote_indent..].starts_with('>') {
+            visible_lines.push(line.to_owned());
+            list_stack.clear();
+            separated_by_blank = false;
+            previous_line_was_paragraph = true;
             continue;
         }
 
@@ -519,11 +547,15 @@ fn markdown_visible_text(content: &str) -> String {
             // 空の続き行（スペースだけ）も続き行として扱い、インデントを除きます。
             let indent = line.chars().take_while(|c| *c == ' ').count();
             let is_continuation = indent > 0
+                && !separated_by_blank
                 && line[indent..].chars().all(|c| c == ' ' || c == '\t')
                 && find_continuation_context(&list_stack, indent).is_some();
-            if !is_continuation {
-                list_stack.clear();
+            if is_continuation {
+                separated_by_blank = false;
+            } else if !list_stack.is_empty() {
+                separated_by_blank = true;
             }
+            previous_line_was_paragraph = false;
             visible_lines.push(if is_continuation {
                 line[indent..].to_owned()
             } else {
@@ -535,15 +567,32 @@ fn markdown_visible_text(content: &str) -> String {
         if let Some(visible) = strip_heading_marker(line) {
             visible_lines.push(visible_inline_markdown(&visible));
             list_stack.clear();
+            separated_by_blank = false;
+            previous_line_was_paragraph = false;
             continue;
         }
 
         if let Some(list) = parse_visible_list_line(line) {
             // 文脈のない深いインデントはコードブロックとして生テキストにします。
-            if list.indent_len >= 4 && list_stack.is_empty() {
-                visible_lines.push(line.to_owned());
+            let parentless_deep_indent = list.indent_width >= 4 && list_stack.is_empty();
+            // 段落直後の番号リストは、1から始まる場合だけリストになります。
+            let ordered_after_paragraph = previous_line_was_paragraph
+                && list
+                    .number
+                    .is_some_and(|(number, digits)| !(number == 1 && digits == 1));
+            if parentless_deep_indent || ordered_after_paragraph {
+                visible_lines.push(if parentless_deep_indent {
+                    line.to_owned()
+                } else {
+                    visible_inline_markdown(line)
+                });
+                list_stack.clear();
+                separated_by_blank = false;
+                previous_line_was_paragraph = !parentless_deep_indent;
                 continue;
             }
+            separated_by_blank = false;
+            previous_line_was_paragraph = false;
             while list_stack
                 .last()
                 .is_some_and(|(indent_len, _)| *indent_len >= list.indent_len)
@@ -557,14 +606,19 @@ fn markdown_visible_text(content: &str) -> String {
 
         let indent = line.chars().take_while(|c| *c == ' ').count();
         if indent > 0
+            && !separated_by_blank
             && let Some(context_index) = find_continuation_context(&list_stack, indent)
         {
             list_stack.truncate(context_index + 1);
+            separated_by_blank = false;
+            previous_line_was_paragraph = false;
             visible_lines.push(visible_inline_markdown(&line[indent..]));
             continue;
         }
 
         list_stack.clear();
+        separated_by_blank = false;
+        previous_line_was_paragraph = is_paragraph_line(line);
         visible_lines.push(visible_inline_markdown(line));
     }
     visible_lines.join("\n")
@@ -604,10 +658,57 @@ fn strip_heading_marker(line: &str) -> Option<String> {
     Some(text)
 }
 
+/// 行頭の空白を表示幅に直します（タブは次の4の倍数まで進みます）。
+fn indent_width(indent: &str) -> usize {
+    let mut width = 0;
+    for character in indent.chars() {
+        width += if character == '\t' {
+            4 - (width % 4)
+        } else {
+            1
+        };
+    }
+    width
+}
+
+/// 段落として扱う行かどうかを返します。
+fn is_paragraph_line(line: &str) -> bool {
+    let indent_len = line.chars().take_while(|c| *c == ' ' || *c == '\t').count();
+    if indent_width(&line[..indent_len]) >= 4 {
+        return false;
+    }
+    if strip_heading_marker(line).is_some() {
+        return false;
+    }
+    let trimmed = line.trim();
+    let fence_char = trimmed.chars().next().filter(|c| *c == '`' || *c == '~');
+    if let Some(fence_char) = fence_char
+        && trimmed.chars().take_while(|c| *c == fence_char).count() >= 3
+    {
+        return false;
+    }
+    // 区切り線（--- など）は段落ではありません。
+    let mut marks = trimmed.chars().filter(|c| !c.is_whitespace());
+    if let Some(first) = marks.next()
+        && matches!(first, '-' | '*' | '_')
+        && trimmed
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .all(|c| c == first)
+        && trimmed.chars().filter(|c| *c == first).count() >= 3
+    {
+        return false;
+    }
+    true
+}
+
 /// 表示テキスト化のためのリスト行の分解です。
 struct VisibleListLine {
     indent_len: usize,
+    indent_width: usize,
     marker_len: usize,
+    /// 番号リストの番号と桁数です。
+    number: Option<(usize, usize)>,
     content: String,
 }
 
@@ -643,7 +744,9 @@ fn parse_visible_list_line(line: &str) -> Option<VisibleListLine> {
         }
         return Some(VisibleListLine {
             indent_len,
+            indent_width: indent_width(&line[..indent_len]),
             marker_len: line.len() - content.len(),
+            number: None,
             content: content.to_owned(),
         });
     }
@@ -668,7 +771,9 @@ fn parse_visible_list_line(line: &str) -> Option<VisibleListLine> {
     let content = &after_delimiter[spaces..];
     Some(VisibleListLine {
         indent_len,
+        indent_width: indent_width(&line[..indent_len]),
         marker_len: line.len() - content.len(),
+        number: rest[..digits].parse().ok().map(|number| (number, digits)),
         content: content.to_owned(),
     })
 }
@@ -1207,6 +1312,9 @@ mod tests {
             markdown_plain_text("**太字**と`code`と[文字](https://example.com)"),
             "太字とcodeと文字"
         );
+        // 引用と親のない深い字下げは対象記法外のため、そのまま残します。
+        assert_eq!(markdown_plain_text("> - [] 買い物"), "> - [] 買い物");
+        assert_eq!(markdown_plain_text("    - 買い物"), "- 買い物");
         // 成立していない記号はそのまま残します。
         assert_eq!(markdown_plain_text("#タイトル"), "#タイトル");
         assert_eq!(markdown_plain_text("-項目"), "-項目");
@@ -1281,6 +1389,26 @@ mod tests {
             .collect();
         assert_eq!(text, "太字と文字");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn markdown_visible_text_keeps_unsupported_list_forms_raw() {
+        // 引用内リストは生テキストのままです。
+        assert_eq!(markdown_visible_text("> - [] 項目"), "> - [] 項目");
+        assert_eq!(markdown_visible_text("> - 項目"), "> - 項目");
+        assert_eq!(markdown_visible_text("> 1. 項目"), "> 1. 項目");
+        // 親のない深い字下げはコードブロックとして生テキストのままです。
+        assert_eq!(markdown_visible_text("    - 項目"), "    - 項目");
+        assert_eq!(markdown_visible_text("\t- 項目"), "\t- 項目");
+        // 段落直後の番号リストは、1から始まる場合だけ記号を除きます。
+        assert_eq!(
+            markdown_visible_text("文章\n2. 項目\n3. 次"),
+            "文章\n2. 項目\n3. 次"
+        );
+        assert_eq!(markdown_visible_text("文章\n1. 項目"), "文章\n項目");
+        // 親文脈のある入れ子は、空行を挟んでも従来通りです。
+        assert_eq!(markdown_visible_text("- 親\n    - 子"), "親\n子");
+        assert_eq!(markdown_visible_text("- 親\n\n    - 子"), "親\n\n子");
     }
 
     #[test]
