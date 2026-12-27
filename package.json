@@ -13,7 +13,8 @@
     "format:check": "prettier --check .",
     "version:bump": "node scripts/version-bump.mjs",
     "tauri": "tauri",
-    "astryx": "node node_modules/@astryxdesign/cli/clients/cli/bin/astryx.mjs"
+    "astryx": "node node_modules/@astryxdesign/cli/clients/cli/bin/astryx.mjs",
+    "theme:build": "npm run astryx -- theme build src/themes/mayoTheme.ts --out src/themes/mayo.css"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.28",
@@ -22,6 +23,7 @@
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.4",
+    "@lezer/common": "^1.5.7",
     "@lezer/markdown": "^1.8.3",
     "@stylexjs/stylex": "^0.19.2",
     "@tauri-apps/api": "^2",
