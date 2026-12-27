@@ -1,10 +1,15 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::path::Path;
 use tauri::{AppHandle, Manager};
 
 pub const MEMO_FONT_SCALE_MIN: u32 = 50;
 pub const MEMO_FONT_SCALE_MAX: u32 = 200;
 pub const MEMO_FONT_SCALE_DEFAULT: u32 = 100;
+
+const SETTINGS_FILENAME: &str = "settings.json";
+/// 解析できない設定ファイルを退避する先の名前です。
+const BROKEN_SETTINGS_FILENAME: &str = "settings.json.bak";
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,33 +33,62 @@ impl Default for AppSettings {
     }
 }
 
-fn settings_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+fn settings_directory(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     let directory = app
         .path()
         .app_config_dir()
         .map_err(|error| format!("設定フォルダーを取得できませんでした: {error}"))?;
     fs::create_dir_all(&directory)
         .map_err(|error| format!("設定フォルダーを作成できませんでした: {error}"))?;
-    Ok(directory.join("settings.json"))
+    Ok(directory)
 }
 
-fn load_settings(app: &AppHandle) -> Result<AppSettings, String> {
-    let path = settings_path(app)?;
-    let contents = match fs::read_to_string(path) {
+/// 設定を読み込みます。
+///
+/// ファイルが無い場合は既定値を返します。解析できない場合は、壊れた
+/// ファイルを退避してから既定値で続行します。退避しておくことで、
+/// 後続の保存が元の内容を上書きして消してしまうことも、読み込みの
+/// たびにエラーになり続けることも避けられます。退避自体に失敗した
+/// 場合はエラーを返し、保存側で上書きしないようにします。
+fn load_settings_from(directory: &Path) -> Result<AppSettings, String> {
+    let path = directory.join(SETTINGS_FILENAME);
+    let contents = match fs::read_to_string(&path) {
         Ok(contents) => contents,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(AppSettings::default());
         }
         Err(error) => return Err(format!("設定を読み込めませんでした: {error}")),
     };
-    serde_json::from_str(&contents).map_err(|error| format!("設定を解析できませんでした: {error}"))
+    match serde_json::from_str(&contents) {
+        Ok(settings) => Ok(settings),
+        Err(_) => {
+            let backup_path = directory.join(BROKEN_SETTINGS_FILENAME);
+            fs::rename(&path, &backup_path)
+                .map_err(|error| format!("壊れた設定ファイルを退避できませんでした: {error}"))?;
+            Ok(AppSettings::default())
+        }
+    }
+}
+
+fn load_settings(app: &AppHandle) -> Result<AppSettings, String> {
+    load_settings_from(&settings_directory(app)?)
+}
+
+/// 設定を保存します。書き込み途中で落ちても既存ファイルが
+/// 途中で切れた状態にならないよう、メモ保存と同じ方式を使います。
+fn save_settings_to(directory: &Path, settings: &AppSettings) -> Result<(), String> {
+    let contents = serde_json::to_string_pretty(settings)
+        .map_err(|error| format!("設定を保存できませんでした: {error}"))?;
+    crate::atomic_write::write_atomically(
+        directory,
+        SETTINGS_FILENAME,
+        &contents,
+        "設定を保存できませんでした",
+    )
 }
 
 fn save_settings(app: &AppHandle, settings: &AppSettings) -> Result<(), String> {
-    let contents = serde_json::to_string_pretty(settings)
-        .map_err(|error| format!("設定を保存できませんでした: {error}"))?;
-    fs::write(settings_path(app)?, contents)
-        .map_err(|error| format!("設定を保存できませんでした: {error}"))
+    save_settings_to(&settings_directory(app)?, settings)
 }
 
 /// 倍率を範囲内に収め、10%刻みに丸めます。
@@ -78,7 +112,8 @@ pub fn save_theme_mode(app: AppHandle, mode: String) -> Result<(), String> {
         return Err("テーマモードが不正です。".to_owned());
     }
     // 他の設定を消さないよう、読み込んでから該当項目だけ書き換えます。
-    let mut settings = load_settings(&app).unwrap_or_default();
+    // 読み込めない場合は既定値で上書きせず、エラーを返します。
+    let mut settings = load_settings(&app)?;
     settings.theme_mode = mode;
     save_settings(&app, &settings)
 }
@@ -90,7 +125,7 @@ pub fn load_memo_font_scale(app: AppHandle) -> Result<u32, String> {
 
 #[tauri::command]
 pub fn save_memo_font_scale(app: AppHandle, scale: u32) -> Result<(), String> {
-    let mut settings = load_settings(&app).unwrap_or_default();
+    let mut settings = load_settings(&app)?;
     settings.memo_font_scale = clamp_memo_font_scale(scale);
     save_settings(&app, &settings)
 }
@@ -98,6 +133,15 @@ pub fn save_memo_font_scale(app: AppHandle, scale: u32) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
+    fn test_directory(name: &str) -> PathBuf {
+        let directory =
+            std::env::temp_dir().join(format!("mayo-settings-test-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        directory
+    }
 
     #[test]
     fn clamp_rounds_to_step_and_range() {
@@ -114,5 +158,74 @@ mod tests {
             serde_json::from_str(r#"{"themeMode":"dark"}"#).expect("parse old settings");
         assert_eq!(settings.theme_mode, "dark");
         assert_eq!(settings.memo_font_scale, MEMO_FONT_SCALE_DEFAULT);
+    }
+
+    #[test]
+    fn missing_settings_file_uses_default() {
+        let directory = test_directory("missing");
+
+        let settings = load_settings_from(&directory).unwrap();
+
+        assert_eq!(settings.theme_mode, "light");
+        assert_eq!(settings.memo_font_scale, MEMO_FONT_SCALE_DEFAULT);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn broken_settings_file_is_quarantined_and_default_is_used() {
+        let directory = test_directory("broken");
+        fs::write(directory.join(SETTINGS_FILENAME), "{\"themeMode\":").unwrap();
+
+        let settings = load_settings_from(&directory).unwrap();
+
+        assert_eq!(settings.theme_mode, "light");
+        assert_eq!(settings.memo_font_scale, MEMO_FONT_SCALE_DEFAULT);
+        // 壊れたファイルは退避され、元の内容が残ります。
+        assert!(!directory.join(SETTINGS_FILENAME).exists());
+        assert_eq!(
+            fs::read_to_string(directory.join(BROKEN_SETTINGS_FILENAME)).unwrap(),
+            "{\"themeMode\":"
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn saving_after_quarantine_keeps_broken_file() {
+        let directory = test_directory("save-after-broken");
+        fs::write(directory.join(SETTINGS_FILENAME), "not json").unwrap();
+
+        let mut settings = load_settings_from(&directory).unwrap();
+        settings.theme_mode = "dark".to_owned();
+        save_settings_to(&directory, &settings).unwrap();
+
+        let loaded = load_settings_from(&directory).unwrap();
+        assert_eq!(loaded.theme_mode, "dark");
+        assert_eq!(
+            fs::read_to_string(directory.join(BROKEN_SETTINGS_FILENAME)).unwrap(),
+            "not json"
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn save_replaces_content_without_leaving_temporary_file() {
+        let directory = test_directory("atomic-save");
+        fs::write(directory.join(SETTINGS_FILENAME), "古い内容").unwrap();
+
+        let settings = AppSettings {
+            theme_mode: "dark".to_owned(),
+            memo_font_scale: 150,
+        };
+        save_settings_to(&directory, &settings).unwrap();
+
+        let loaded = load_settings_from(&directory).unwrap();
+        assert_eq!(loaded.theme_mode, "dark");
+        assert_eq!(loaded.memo_font_scale, 150);
+        let remaining: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(remaining.len(), 1);
+        fs::remove_dir_all(directory).unwrap();
     }
 }

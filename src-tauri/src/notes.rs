@@ -1,6 +1,6 @@
 use serde::Serialize;
 use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
@@ -259,46 +259,9 @@ fn is_numbered_copy(filename_stem: &str, title: &str) -> bool {
         && number.parse::<u64>().is_ok_and(|number| number > 0)
 }
 
-/// 一時ファイルへ書いてから置き換えることで、書き込み中に落ちても
-/// 既存ファイルが途中で切れた状態にならないようにします。
+/// メモをアトミックに保存します。方式は設定保存と共通です。
 fn write_note_atomically(directory: &Path, filename: &str, note: &str) -> Result<(), String> {
-    let target_path = directory.join(filename);
-    let mut attempt = 0_u64;
-
-    let (temporary_path, mut temporary_file) = loop {
-        // 一覧に出ないようメモ以外の拡張子の名前を使います。
-        let temporary_path =
-            directory.join(format!(".mayo-save-{}-{attempt}.tmp", std::process::id()));
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary_path)
-        {
-            Ok(file) => break (temporary_path, file),
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                attempt = attempt
-                    .checked_add(1)
-                    .ok_or_else(|| "メモを保存できませんでした。".to_owned())?;
-            }
-            Err(error) => return Err(format!("メモを保存できませんでした: {error}")),
-        }
-    };
-
-    let write_result = temporary_file
-        .write_all(note.as_bytes())
-        .and_then(|()| temporary_file.sync_all());
-    drop(temporary_file);
-    if let Err(error) = write_result {
-        let _ = fs::remove_file(&temporary_path);
-        return Err(format!("メモを保存できませんでした: {error}"));
-    }
-
-    if let Err(error) = fs::rename(&temporary_path, &target_path) {
-        let _ = fs::remove_file(&temporary_path);
-        return Err(format!("メモを保存できませんでした: {error}"));
-    }
-
-    Ok(())
+    crate::atomic_write::write_atomically(directory, filename, note, "メモを保存できませんでした")
 }
 
 /// 空きがあるファイル名を番号付きで選び、新しいメモを既存ファイルへ上書きせず保存します。
