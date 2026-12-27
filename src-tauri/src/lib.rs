@@ -1,3 +1,4 @@
+mod atomic_write;
 mod notes;
 mod settings;
 
@@ -37,7 +38,11 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
-            app.global_shortcut().register("CommandOrControl+Alt+M")?;
+            // 他アプリや起動中のMayo自身が掴んでいると登録に失敗します。
+            // トレイから開く代替経路があるため、失敗しても起動は続けます。
+            if let Err(error) = app.global_shortcut().register("CommandOrControl+Alt+M") {
+                eprintln!("グローバルショートカットを登録できませんでした: {error}");
+            }
             if let Some(window) = app.get_webview_window("main") {
                 window.set_fullscreen(true)?;
 
