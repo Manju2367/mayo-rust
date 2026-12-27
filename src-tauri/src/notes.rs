@@ -616,10 +616,17 @@ fn markdown_visible_text(content: &str) -> String {
             continue;
         }
 
+        // 親文脈のない深い字下げはコードブロックとして生テキストにします。
+        let indent_len = line.chars().take_while(|c| *c == ' ' || *c == '\t').count();
+        let deep_indent = indent_width(&line[..indent_len]) >= 4;
         list_stack.clear();
         separated_by_blank = false;
-        previous_line_was_paragraph = is_paragraph_line(line);
-        visible_lines.push(visible_inline_markdown(line));
+        previous_line_was_paragraph = !deep_indent && is_paragraph_line(line);
+        visible_lines.push(if deep_indent {
+            line.to_owned()
+        } else {
+            visible_inline_markdown(line)
+        });
     }
     visible_lines.join("\n")
 }
@@ -646,7 +653,12 @@ fn strip_heading_marker(line: &str) -> Option<String> {
     if !after.is_empty() && !after.starts_with([' ', '\t']) {
         return None;
     }
-    let mut text = after.trim_start_matches([' ', '\t']).to_owned();
+    // 字下げは表示上も残るため、見出し記号だけを除いて字下げは残します。
+    let mut text = format!(
+        "{}{}",
+        &line[..indent],
+        after.trim_start_matches([' ', '\t'])
+    );
     // 閉じ記号（空白の後ろの#の連続）も隠れています。
     let closing = text.chars().rev().take_while(|c| *c == '#').count();
     if closing > 0 && closing < text.len() {
@@ -1432,5 +1444,18 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+    #[test]
+    fn markdown_visible_text_matches_shared_fixtures() {
+        // メモ内検索（TS側）と共有する契約フィクスチャです。
+        // 同じファイルを src/components/markdownElements.test.ts でも読みます。
+        let fixtures: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../fixtures/markdown-visible-text.json"))
+                .unwrap();
+        for fixture in fixtures {
+            let input = fixture["input"].as_str().unwrap();
+            let visible = fixture["visible"].as_str().unwrap();
+            assert_eq!(markdown_visible_text(input), visible, "input: {input:?}");
+        }
     }
 }

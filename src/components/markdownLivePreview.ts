@@ -7,17 +7,15 @@ import {
   WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
-import { GFM, parser } from "@lezer/markdown";
-import type { SyntaxNode } from "@lezer/common";
 import {
   analyzeListLines,
   isOpenableUrl,
   listIndentLevel,
   markdownInput,
-  parseListLine,
   type AnalyzedListLine,
   type LinkHoverHandler,
 } from "./markdownInput";
+import { collectMarkdownElements, markdownParser, type ListItemElement } from "./markdownElements";
 
 /**
  * ライブ表示用のMarkdownパーサです。
@@ -25,12 +23,7 @@ import {
  * lezerのパーサを直接使います（バンドル増分を抑えるため）。
  * GFMはチェックボックスと裸URLの自動リンク化のために有効にします。
  */
-const markdownLanguage = new Language(
-  defineLanguageFacet(),
-  parser.configure([GFM]),
-  [],
-  "markdown",
-);
+const markdownLanguage = new Language(defineLanguageFacet(), markdownParser, [], "markdown");
 
 /**
  * 箇条書きの「-」の代わりに表示する丸です。
@@ -136,17 +129,6 @@ class RawMarkerWidget extends WidgetType {
   }
 }
 
-/** 描画しない記法のサブツリーです。中身の強調なども装飾しません。 */
-const skippedNodes = new Set([
-  "Blockquote",
-  "FencedCode",
-  "CodeBlock",
-  "Table",
-  "Image",
-  "HTMLBlock",
-  "Autolink",
-]);
-
 /**
  * 本文と選択範囲から、ライブ表示の装飾を作ります。
  * 記号の出し入れはハイブリッド型で、行頭記号はカーソル行だけ、
@@ -227,90 +209,41 @@ export function buildMarkdownDecorations(state: EditorState): {
     );
   }
 
-  const cursor = syntaxTree(state).cursor();
-  do {
-    const node = cursor.node;
-    if (skippedNodes.has(node.name)) {
-      // 子ノードへ降りずに次の兄弟へ進みます。
-      if (!cursor.next(false)) break;
-      continue;
-    }
-
-    const heading = /^ATXHeading([1-6])$/.exec(node.name);
-    if (heading) {
-      const level = Math.min(Number(heading[1]), 3);
-      const line = doc.lineAt(node.from);
+  // 要素の抽出（どの記号が隠れるか）は検索側と共通の markdownElements に任せ、
+  // ここではカーソル状態に応じた装飾への変換だけを行います。
+  for (const element of collectMarkdownElements(syntaxTree(state), doc)) {
+    if (element.kind === "heading") {
+      const level = Math.min(element.level, 3);
       decorations.push(
-        Decoration.line({ class: `memo-md-heading memo-md-h${level}` }).range(line.from),
+        Decoration.line({ class: `memo-md-heading memo-md-h${level}` }).range(element.lineFrom),
       );
-      const marks = node.getChildren("HeaderMark");
-      if (isActiveLine(node.from)) {
-        for (const headerMark of marks) markMarker(headerMark.from, headerMark.to);
+      if (isActiveLine(element.from)) {
+        for (const mark of element.marks) markMarker(mark.from, mark.to);
       } else {
-        const first = marks[0];
-        if (first) {
-          let end = first.to;
-          while (end < line.to && doc.sliceString(end, end + 1) === " ") end += 1;
-          hide(first.from, end);
-        }
-        const last = marks[marks.length - 1];
-        if (last && last !== first) {
-          let start = last.from;
-          while (start > line.from && doc.sliceString(start - 1, start) === " ") start -= 1;
-          hide(start, last.to);
-        }
+        for (const range of element.markerRanges) hide(range.from, range.to);
       }
-    } else if (node.name === "ListItem") {
-      decorateListItem(node);
-    } else if (node.name === "StrongEmphasis") {
-      const marks = node.getChildren("EmphasisMark");
-      // 対象は ** 形式だけです（__ は生テキストのままにします）。
-      if (marks.length === 2 && doc.sliceString(marks[0].from, marks[0].to).startsWith("*")) {
-        mark(marks[0].to, marks[1].from, "memo-md-strong");
-        if (selectionIntersects(node.from, node.to)) {
-          markMarker(marks[0].from, marks[0].to);
-          markMarker(marks[1].from, marks[1].to);
-        } else {
-          hide(marks[0].from, marks[0].to);
-          hide(marks[1].from, marks[1].to);
-        }
+    } else if (element.kind === "listItem") {
+      decorateListItem(element);
+    } else if (element.kind === "strong" || element.kind === "code") {
+      mark(
+        element.contentFrom,
+        element.contentTo,
+        element.kind === "strong" ? "memo-md-strong" : "memo-md-code",
+      );
+      for (const range of element.markerRanges) {
+        if (selectionIntersects(element.from, element.to)) markMarker(range.from, range.to);
+        else hide(range.from, range.to);
       }
-    } else if (node.name === "InlineCode") {
-      const marks = node.getChildren("CodeMark");
-      if (marks.length === 2) {
-        mark(marks[0].to, marks[1].from, "memo-md-code");
-        if (selectionIntersects(node.from, node.to)) {
-          markMarker(marks[0].from, marks[0].to);
-          markMarker(marks[1].from, marks[1].to);
-        } else {
-          hide(marks[0].from, marks[0].to);
-          hide(marks[1].from, marks[1].to);
-        }
+    } else if (element.kind === "link") {
+      markLink(element.textFrom, element.textTo, element.url);
+      for (const range of element.markerRanges) {
+        if (selectionIntersects(element.from, element.to)) markMarker(range.from, range.to);
+        else hide(range.from, range.to);
       }
-    } else if (node.name === "Link") {
-      const marks = node.getChildren("LinkMark");
-      if (marks.length >= 2) {
-        const textFrom = marks[0].to;
-        const textTo = marks[1].from;
-        const urlNode = node.getChild("URL");
-        markLink(textFrom, textTo, urlNode ? doc.sliceString(urlNode.from, urlNode.to) : null);
-        if (selectionIntersects(node.from, node.to)) {
-          markMarker(node.from, textFrom);
-          markMarker(textTo, node.to);
-        } else {
-          hide(node.from, textFrom);
-          hide(textTo, node.to);
-        }
-      }
-    } else if (node.name === "URL" && node.parent?.name !== "Link") {
-      // 裸URLです。文末の句読点などはリンクに含めません。
-      let end = node.to;
-      while (end > node.from && "。、！？）」』】,.!?;:".includes(doc.sliceString(end - 1, end))) {
-        end -= 1;
-      }
-      markLink(node.from, end, doc.sliceString(node.from, end));
+    } else if (element.kind === "bareUrl") {
+      markLink(element.from, element.to, element.url);
     }
-  } while (cursor.next());
+  }
 
   decorateContinuationLines(analyzeListLines(doc));
 
@@ -320,32 +253,23 @@ export function buildMarkdownDecorations(state: EditorState): {
   };
 
   /** 箇条書き・番号リスト・チェックボックスの行頭を装飾します。 */
-  function decorateListItem(item: SyntaxNode) {
-    const listMark = item.getChild("ListMark");
-    if (!listMark) return;
-    const markerText = doc.sliceString(listMark.from, listMark.to);
-    const task = item.getChild("Task");
-    const taskMarker = task?.getChild("TaskMarker");
-    const line = doc.lineAt(listMark.from);
-    const parsed = parseListLine(line.text);
+  function decorateListItem(item: ListItemElement) {
+    const { parsed, fixedWidth, markerEnd } = item;
+    const listMark = { from: item.listMarkFrom, to: item.listMarkTo };
+    const markerText = item.markerText;
+    const line = { from: item.lineFrom, to: item.lineTo };
     // 入力補助と同じ分解ができた行だけ、固定幅表示の対象にします。
     // 記号の後続空白までを固定幅領域に含め、行頭インデントは
     // 表示上隠して、入れ子段数に応じた左余白に置き換えます。
-    const fixedWidth = parsed !== null && line.from + parsed.indent.length === listMark.from;
-    const markerEnd = fixedWidth ? line.from + parsed.markerLength : listMark.to;
-    if (fixedWidth) {
+    if (fixedWidth && parsed) {
       decorateListLine(line.from, listIndentLevel(parsed.indent), false);
       hide(line.from, line.from + parsed.indent.length);
     }
 
-    // - [] はlezerがTaskとして解釈しないため、入力補助の分解でも判定します。
-    const isTask = (task && taskMarker) || parsed?.kind === "task";
-    if (isTask) {
-      const markerSlice = doc.sliceString(listMark.from, taskMarker?.to ?? markerEnd);
-      const checked = /\[x\]/i.test(markerSlice);
-      const emptyBracket = markerSlice.includes("[]");
+    if (item.isTask) {
+      const { markerSlice, checked, emptyBracket } = item;
       if (checked) {
-        let textFrom = fixedWidth ? markerEnd : (taskMarker?.to ?? markerEnd);
+        let textFrom = fixedWidth ? markerEnd : (item.taskMarkerTo ?? markerEnd);
         while (textFrom < line.to && doc.sliceString(textFrom, textFrom + 1) === " ") {
           textFrom += 1;
         }
@@ -362,11 +286,8 @@ export function buildMarkdownDecorations(state: EditorState): {
         } else if (fixedWidth) markMarkerSlot(listMark.from, markerEnd);
         else markMarker(listMark.from, markerEnd);
       } else {
-        const statePosition = emptyBracket
-          ? listMark.from + markerSlice.indexOf("]")
-          : (taskMarker?.from ?? listMark.from + 2) + 1;
         const widget = Decoration.replace({
-          widget: new CheckboxWidget(checked, statePosition, emptyBracket),
+          widget: new CheckboxWidget(checked, item.statePosition, emptyBracket),
         });
         decorations.push(widget.range(listMark.from, markerEnd));
         atomic.push(widget.range(listMark.from, markerEnd));
@@ -374,7 +295,7 @@ export function buildMarkdownDecorations(state: EditorState): {
       return;
     }
 
-    if (item.parent?.name === "OrderedList") {
+    if (item.ordered) {
       if (fixedWidth && parsed?.content === "" && isActiveLine(item.from)) {
         const widget = Decoration.replace({
           widget: new RawMarkerWidget(doc.sliceString(listMark.from, markerEnd).trimEnd()),
