@@ -606,14 +606,19 @@ fn markdown_visible_text(content: &str) -> String {
 
         let indent = line.chars().take_while(|c| *c == ' ').count();
         if indent > 0
+            && !separated_by_blank
             && let Some(context_index) = find_continuation_context(&list_stack, indent)
         {
             list_stack.truncate(context_index + 1);
+            separated_by_blank = false;
+            previous_line_was_paragraph = false;
             visible_lines.push(visible_inline_markdown(&line[indent..]));
             continue;
         }
 
         list_stack.clear();
+        separated_by_blank = false;
+        previous_line_was_paragraph = is_paragraph_line(line);
         visible_lines.push(visible_inline_markdown(line));
     }
     visible_lines.join("\n")
