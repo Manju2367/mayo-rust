@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::borrow::Cow;
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -854,41 +855,84 @@ fn visible_inline_markdown(text: &str) -> String {
 }
 
 /// 検索語を半角・全角スペース区切りで分け、小文字化して返します。
-fn search_terms(query: &str) -> Vec<Vec<char>> {
+fn search_terms(query: &str) -> Vec<String> {
     query
         .split_whitespace()
         .map(|term| term.chars().flat_map(char::to_lowercase).collect())
-        .filter(|term: &Vec<char>| !term.is_empty())
+        .filter(|term: &String| !term.is_empty())
         .collect()
 }
 
-/// 文字列の中から、大文字小文字を区別せずに検索語を探します。
-/// 見つかった場合は文字単位の開始・終了位置を返します。
-fn find_term(chars: &[char], term: &[char], from: usize) -> Option<(usize, usize)> {
-    if term.is_empty() || chars.len() < term.len() {
-        return None;
+/// 一度だけ小文字化した検索対象です。
+/// 小文字化で文字数が変わる文字（例: İ）でも、元の文字位置へ戻せるよう
+/// 小文字化後の各文字が元の何文字目から来たかを保持します。
+struct LoweredText {
+    text: String,
+    /// 小文字化後の各文字のバイト位置です。末尾に全体のバイト長を含みます。
+    byte_offsets: Vec<usize>,
+    /// 小文字化後の各文字に対応する、元の文字列での文字位置です。
+    char_origins: Vec<usize>,
+}
+
+impl LoweredText {
+    fn new(source: &str) -> Self {
+        let mut text = String::with_capacity(source.len());
+        let mut byte_offsets = Vec::new();
+        let mut char_origins = Vec::new();
+        for (origin, character) in source.chars().enumerate() {
+            for lowered in character.to_lowercase() {
+                byte_offsets.push(text.len());
+                char_origins.push(origin);
+                text.push(lowered);
+            }
+        }
+        byte_offsets.push(text.len());
+        Self {
+            text,
+            byte_offsets,
+            char_origins,
+        }
     }
-    (from..=chars.len() - term.len()).find_map(|start| {
-        let matches = chars[start..start + term.len()]
-            .iter()
-            .flat_map(|character| character.to_lowercase())
-            .eq(term.iter().copied());
-        matches.then_some((start, start + term.len()))
-    })
+
+    /// 元の文字列での文字位置 `from` 以降から検索語を探し、
+    /// 元の文字列での文字単位の開始・終了位置を返します。
+    fn find(&self, term: &str, from: usize) -> Option<(usize, usize)> {
+        if term.is_empty() {
+            return None;
+        }
+        // from の文字から始まる小文字化後の位置を求めます。
+        let start_char = self.char_origins.partition_point(|origin| *origin < from);
+        let start_byte = self.byte_offsets[start_char];
+        let found_byte = start_byte + self.text[start_byte..].find(term)?;
+        let found_char = self
+            .byte_offsets
+            .partition_point(|offset| *offset < found_byte);
+        let end_char = self
+            .byte_offsets
+            .partition_point(|offset| *offset < found_byte + term.len());
+        let start = self.char_origins[found_char];
+        let end = self.char_origins[end_char - 1] + 1;
+        Some((start, end))
+    }
+
+    fn contains(&self, term: &str) -> bool {
+        self.find(term, 0).is_some()
+    }
 }
 
 /// 一致した行から、最初の一致箇所の前後15文字を切り取ってスニペットにします。
-fn build_snippet(content: &str, terms: &[Vec<char>]) -> Option<Vec<SnippetSegment>> {
+fn build_snippet(content: &str, terms: &[String]) -> Option<Vec<SnippetSegment>> {
     const CONTEXT_CHARS: usize = 15;
     for line in content.lines() {
-        let chars: Vec<char> = line.chars().collect();
+        let lowered = LoweredText::new(line);
         let first_match = terms
             .iter()
-            .filter_map(|term| find_term(&chars, term, 0))
+            .filter_map(|term| lowered.find(term, 0))
             .min_by_key(|(start, _)| *start);
         let Some((match_start, match_end)) = first_match else {
             continue;
         };
+        let chars: Vec<char> = line.chars().collect();
 
         let snippet_start = match_start.saturating_sub(CONTEXT_CHARS);
         let snippet_end = (match_end + CONTEXT_CHARS).min(chars.len());
@@ -897,7 +941,7 @@ fn build_snippet(content: &str, terms: &[Vec<char>]) -> Option<Vec<SnippetSegmen
         let mut ranges: Vec<(usize, usize)> = Vec::new();
         for term in terms {
             let mut from = snippet_start;
-            while let Some((start, end)) = find_term(&chars, term, from) {
+            while let Some((start, end)) = lowered.find(term, from) {
                 if start >= snippet_end {
                     break;
                 }
@@ -979,35 +1023,39 @@ fn search_notes_in_directory(
         if !is_note_filename(&filename) {
             continue;
         }
-        // 読めないメモは検索対象から外し、他のメモの検索は続けます。
-        let Ok(content) = fs::read_to_string(entry.path()) else {
-            continue;
-        };
-
-        let title_chars: Vec<char> = filename.chars().collect();
-        // .mdではライブ表示で見えている文字だけを検索対象にします。
-        let searchable_content = if filename.to_ascii_lowercase().ends_with(".md") {
-            markdown_visible_text(&content)
-        } else {
-            content.clone()
-        };
-        let content_chars: Vec<char> = searchable_content.chars().collect();
-        let matches_all = terms.iter().all(|term| {
-            find_term(&title_chars, term, 0).is_some()
-                || find_term(&content_chars, term, 0).is_some()
-        });
-        if !matches_all {
-            continue;
-        }
-
-        // タイトルに一致した場合は、通常のリスト表示のままにします。
-        let title_matches = terms
-            .iter()
-            .any(|term| find_term(&title_chars, term, 0).is_some());
-        let snippet = if title_matches {
+        let title = LoweredText::new(&filename);
+        // 全ての検索語がタイトルに一致する場合は、スニペットも付かないため
+        // 本文を読む必要がありません。
+        let all_terms_in_title = terms.iter().all(|term| title.contains(term));
+        let snippet = if all_terms_in_title {
             None
         } else {
-            build_snippet(&searchable_content, &terms)
+            // 読めないメモは検索対象から外し、他のメモの検索は続けます。
+            let Ok(content) = fs::read_to_string(entry.path()) else {
+                continue;
+            };
+            // .mdではライブ表示で見えている文字だけを検索対象にします。
+            let searchable_content: Cow<'_, str> = if filename.to_ascii_lowercase().ends_with(".md")
+            {
+                Cow::Owned(markdown_visible_text(&content))
+            } else {
+                Cow::Borrowed(&content)
+            };
+            let body = LoweredText::new(&searchable_content);
+            let matches_all = terms
+                .iter()
+                .all(|term| title.contains(term) || body.contains(term));
+            if !matches_all {
+                continue;
+            }
+
+            // タイトルに一致した場合は、通常のリスト表示のままにします。
+            let title_matches = terms.iter().any(|term| title.contains(term));
+            if title_matches {
+                None
+            } else {
+                build_snippet(&searchable_content, &terms)
+            }
         };
 
         let updated_at = entry
@@ -1030,9 +1078,12 @@ fn search_notes_in_directory(
 
 #[tauri::command]
 /// タイトルと本文を部分一致検索し、一致したメモを返します。
-pub fn search_notes(app: AppHandle, query: String) -> Result<Vec<NoteSearchResult>, String> {
+/// 全ファイルの読み込みでメインスレッドを塞がないよう、別スレッドで実行します。
+pub async fn search_notes(app: AppHandle, query: String) -> Result<Vec<NoteSearchResult>, String> {
     let directory = notes_directory(&app)?;
-    search_notes_in_directory(&directory, &query)
+    tauri::async_runtime::spawn_blocking(move || search_notes_in_directory(&directory, &query))
+        .await
+        .map_err(|error| format!("メモを検索できませんでした: {error}"))?
 }
 
 #[tauri::command]
@@ -1177,6 +1228,36 @@ mod tests {
         assert_eq!(results[0].filename, "買い物.txt");
         // タイトルに一致する語があるため、スニペットは付きません。
         assert!(results[0].snippet.is_none());
+    }
+
+    #[test]
+    fn search_title_only_match_does_not_read_body() {
+        let directory = test_directory("search-title-only");
+        // 本文がUTF-8として読めなくても、全ての検索語がタイトルに一致すれば
+        // 本文を読まずに結果へ含めます。
+        fs::write(directory.join("買い物.txt"), [0xff, 0xfe]).unwrap();
+
+        let results = search_notes_in_directory(&directory, "買い物").unwrap();
+        assert_eq!(results.len(), 1);
+        assert!(results[0].snippet.is_none());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn search_is_case_insensitive_in_title_and_body() {
+        let directory = test_directory("search-case");
+        fs::write(directory.join("memo.txt"), "Hello Mayo").unwrap();
+
+        let results = search_notes_in_directory(&directory, "HELLO").unwrap();
+        assert_eq!(results.len(), 1);
+        let snippet = results[0].snippet.as_ref().unwrap();
+        let highlighted: Vec<&str> = snippet
+            .iter()
+            .filter(|segment| segment.is_match)
+            .map(|segment| segment.text.as_str())
+            .collect();
+        assert_eq!(highlighted, vec!["Hello"]);
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

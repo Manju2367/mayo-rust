@@ -23,8 +23,14 @@ export function findMatches(text: string, query: string, markdown = false): Sear
     end: (match.index ?? 0) + match[0].length,
   }));
   if (!markdown) return matches;
-  const hidden = hiddenMarkdownRanges(text);
-  return matches.filter(
-    (match) => !hidden.some((range) => match.start < range.to && match.end > range.from),
-  );
+  // 一致も隠し範囲も開始位置順に並ぶため、二ポインタで照合します。
+  const hidden = hiddenMarkdownRanges(text).sort((a, b) => a.from - b.from);
+  let hiddenIndex = 0;
+  return matches.filter((match) => {
+    while (hiddenIndex < hidden.length && hidden[hiddenIndex].to <= match.start) {
+      hiddenIndex += 1;
+    }
+    const range = hidden[hiddenIndex];
+    return !range || range.from >= match.end;
+  });
 }
