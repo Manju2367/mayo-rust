@@ -37,6 +37,7 @@ function SearchToolbar({ search }: SearchToolbarProps) {
     <VStack className={`memo-search-toolbar${isReplaceOpen ? " is-replace-open" : ""}`} gap={1}>
       <HStack className="memo-search-controls" gap={1} vAlign="center" wrap="wrap">
         <TextInput
+          tabIndex={-1}
           ref={refs.searchInput}
           containerClassName="memo-search-input"
           size="sm"
@@ -54,6 +55,7 @@ function SearchToolbar({ search }: SearchToolbarProps) {
         </Text>
         <Tooltip content="前へ" focusTrigger="never" touchTrigger="none">
           <IconButton
+            tabIndex={-1}
             ref={refs.previousMatchButton}
             label="前へ"
             size="sm"
@@ -67,6 +69,7 @@ function SearchToolbar({ search }: SearchToolbarProps) {
         </Tooltip>
         <Tooltip content="次へ" focusTrigger="never" touchTrigger="none">
           <IconButton
+            tabIndex={-1}
             ref={refs.nextMatchButton}
             label="次へ"
             size="sm"
@@ -80,6 +83,7 @@ function SearchToolbar({ search }: SearchToolbarProps) {
         </Tooltip>
         <Tooltip content="閉じる" focusTrigger="never" touchTrigger="none">
           <IconButton
+            tabIndex={-1}
             ref={refs.closeSearchButton}
             label="閉じる"
             size="sm"
@@ -92,6 +96,7 @@ function SearchToolbar({ search }: SearchToolbarProps) {
       {isReplaceOpen && (
         <HStack className="memo-replace-controls" gap={1} vAlign="center" wrap="wrap">
           <TextInput
+            tabIndex={-1}
             ref={refs.replaceInput}
             containerClassName="memo-replace-input"
             size="sm"
@@ -104,6 +109,7 @@ function SearchToolbar({ search }: SearchToolbarProps) {
           />
           <Tooltip content="置換" focusTrigger="never" touchTrigger="none">
             <IconButton
+              tabIndex={-1}
               ref={refs.replaceButton}
               label="置換"
               size="sm"
@@ -115,6 +121,7 @@ function SearchToolbar({ search }: SearchToolbarProps) {
           </Tooltip>
           <Tooltip content="すべて置換" focusTrigger="never" touchTrigger="none">
             <IconButton
+              tabIndex={-1}
               ref={refs.replaceAllButton}
               label="すべて置換"
               size="sm"
@@ -132,6 +139,7 @@ function SearchToolbar({ search }: SearchToolbarProps) {
         touchTrigger="none"
       >
         <IconButton
+          tabIndex={-1}
           ref={refs.toggleReplaceButton}
           className="memo-replace-toggle"
           label={isReplaceOpen ? "置換を閉じる" : "置換を開く"}

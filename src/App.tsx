@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -29,6 +29,7 @@ import { useWindowLifecycle } from "./hooks/useWindowLifecycle";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import SearchToolbar from "./components/SearchToolbar";
 import MemoEditor, { type MemoEditorHandle } from "./components/MemoEditor";
+import { EMPTY_MATCHES } from "./search";
 import "./App.css";
 
 const AppDialogs = lazy(() => import("./components/AppDialogs"));
@@ -167,6 +168,10 @@ function App() {
     },
   });
 
+  // 文字数は本文が変わったときだけ数え直します。リンクホバーや
+  // アップデート進捗のような本文と無関係な再描画で全文を走査しないためです。
+  const characterCount = useMemo(() => countCharacters(memo), [memo]);
+
   return (
     <Theme theme={mayoTheme} mode={themeMode}>
       <VStack
@@ -222,17 +227,24 @@ function App() {
                       )}
                       {isUpdateReady && (
                         <Button
+                          tabIndex={-1}
                           label="更新する"
                           variant="primary"
                           onClick={() => void installUpdate()}
                         />
                       )}
                       {updateError && (
-                        <Button label="閉じる" variant="secondary" onClick={dismissUpdateError} />
+                        <Button
+                          tabIndex={-1}
+                          label="閉じる"
+                          variant="secondary"
+                          onClick={dismissUpdateError}
+                        />
                       )}
                     </HStack>
                   )}
                   <Button
+                    tabIndex={-1}
                     className="theme-toggle"
                     label={
                       themeMode === "light" ? "ダークモードに切り替え" : "ライトモードに切り替え"
@@ -271,7 +283,7 @@ function App() {
                   value={memo}
                   onChange={setMemo}
                   placeholder={memoPlaceholder}
-                  searchMatches={search.isSearchOpen ? search.matches : []}
+                  searchMatches={search.isSearchOpen ? search.matches : EMPTY_MATCHES}
                   activeSearchMatchIndex={search.selectedMatchIndex}
                   markdown={isMarkdown}
                   onHoverLinkUrl={setHoveredLinkUrl}
@@ -294,7 +306,7 @@ function App() {
             <HStack className="app-footer-left" gap={2} vAlign="center">
               <Text color="secondary">
                 {currentPage === "memo"
-                  ? `${countCharacters(memo).toLocaleString("ja-JP")} 文字`
+                  ? `${characterCount.toLocaleString("ja-JP")} 文字`
                   : noteCountText}
               </Text>
               {currentPage === "memo" && hoveredLinkUrl && (
@@ -306,6 +318,7 @@ function App() {
             {currentPage === "memo" && (
               <HStack gap={1} vAlign="center">
                 <Button
+                  tabIndex={-1}
                   className="memo-font-reset"
                   label="文字倍率を100%に戻す"
                   isIconOnly
@@ -314,6 +327,8 @@ function App() {
                   size="sm"
                   onClick={resetZoom}
                 />
+                {/* スライダーのつまみはAstryx側でtabIndexが固定され外せないため、
+                    Tabで到達しないようuseKeyboardShortcuts側で止めています。 */}
                 <Slider
                   label="文字倍率"
                   isLabelHidden

@@ -106,6 +106,9 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  // 自分が最後に親へ通知した値です。親から同じ値が戻ってきたときは
+  // 本文全体を文字列化して比較する処理を省略できます。
+  const lastNotifiedValueRef = useRef(value);
   const placeholderCompartmentRef = useRef(new Compartment());
   const placeholderRef = useRef(placeholderText);
   placeholderRef.current = placeholderText;
@@ -147,7 +150,11 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
         autocapitalize: "off",
       }),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) onChangeRef.current(update.state.doc.toString());
+        if (update.docChanged) {
+          const nextValue = update.state.doc.toString();
+          lastNotifiedValueRef.current = nextValue;
+          onChangeRef.current(nextValue);
+        }
       }),
     ];
   }
@@ -170,7 +177,12 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
   // 外部からの値変更（メモを開く・新規・削除）は履歴ごと差し替えます。
   useEffect(() => {
     const view = viewRef.current;
-    if (!view || view.state.doc.toString() === value) return;
+    if (!view || value === lastNotifiedValueRef.current) return;
+    if (view.state.doc.toString() === value) {
+      lastNotifiedValueRef.current = value;
+      return;
+    }
+    lastNotifiedValueRef.current = value;
     view.setState(EditorState.create({ doc: value, extensions: createExtensions() }));
   }, [value]);
 

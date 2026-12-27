@@ -66,9 +66,11 @@ export function useAppUpdate() {
           setUpdateProgress(totalBytes ? 0 : null);
         } else if (event.event === "Progress") {
           downloadedBytes += event.data.chunkLength;
-          setUpdateProgress(
-            totalBytes ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100)) : null,
-          );
+          const progress = totalBytes
+            ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))
+            : null;
+          // 整数%が変わったときだけ更新し、進捗イベントごとの再描画を避けます。
+          setUpdateProgress((previous) => (previous === progress ? previous : progress));
         } else if (event.event === "Finished") {
           setUpdateProgress(100);
         }

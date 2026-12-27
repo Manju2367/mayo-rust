@@ -53,6 +53,22 @@ export function useKeyboardShortcuts({
         return;
       const key = event.key.toLowerCase();
       const hasModifier = event.ctrlKey || event.metaKey;
+      if (
+        currentPageRef.current === "memo" &&
+        event.key === "Tab" &&
+        !hasModifier &&
+        !event.altKey
+      ) {
+        // メモ画面のTabは、エディタのタブ文字・インデントと検索バーの
+        // フォーカス循環だけに使います。テーマ切替や文字倍率などの補助UIは
+        // Tab順序から外してありますが、スライダーのつまみだけはAstryx側で
+        // tabIndexが固定され外せないため、ここで到達を止めます。
+        if (onSearchKeyDownRef.current(event)) return;
+        const target = event.target;
+        const inEditor = target instanceof HTMLElement && target.closest(".cm-content") !== null;
+        if (!inEditor) event.preventDefault();
+        return;
+      }
       if (currentPageRef.current === "memo" && onSearchKeyDownRef.current(event)) {
         return;
       } else if (hasModifier && !event.altKey && !event.shiftKey && key === "f") {

@@ -66,3 +66,35 @@ describe("useMemoSearchのMarkdown検索", () => {
     expect(replaced).toEqual(["**卵**と卵"]);
   });
 });
+
+describe("useMemoSearchのTabキー", () => {
+  it("検索バーの外にフォーカスがあるときはTabを奪わない", () => {
+    const { result } = setup("牛乳を買う");
+    act(() => result.current.openSearch());
+    const input = document.createElement("input");
+    document.body.append(input);
+    result.current.refs.searchInput.current = input;
+    const event = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+    // フォーカスは検索バーの外（エディタ想定）にあるため、処理しません。
+    expect(result.current.handleSearchKeyDown(event)).toBe(false);
+    expect(event.defaultPrevented).toBe(false);
+    input.remove();
+  });
+
+  it("検索バー内にフォーカスがあるときは循環させる", () => {
+    const { result } = setup("牛乳を買う");
+    act(() => result.current.openSearch());
+    const input = document.createElement("input");
+    const button = document.createElement("button");
+    document.body.append(input, button);
+    result.current.refs.searchInput.current = input;
+    result.current.refs.previousMatchButton.current = button;
+    input.focus();
+    const event = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+    expect(result.current.handleSearchKeyDown(event)).toBe(true);
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(button);
+    input.remove();
+    button.remove();
+  });
+});

@@ -358,7 +358,6 @@ const markdownLivePreviewPlugin = ViewPlugin.fromClass(
     update(update: {
       docChanged: boolean;
       selectionSet: boolean;
-      viewportChanged: boolean;
       state: EditorState;
       startState: EditorState;
     }) {
@@ -366,7 +365,6 @@ const markdownLivePreviewPlugin = ViewPlugin.fromClass(
       if (
         update.docChanged ||
         update.selectionSet ||
-        update.viewportChanged ||
         syntaxTree(update.state) !== syntaxTree(update.startState)
       ) {
         const built = buildMarkdownDecorations(update.state);
