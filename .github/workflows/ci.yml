@@ -14,9 +14,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Frontend build and Rust tests
-    runs-on: windows-latest
+  frontend:
+    name: Frontend (format, lint, test, build)
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
@@ -28,13 +28,14 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Check formatting (Prettier)
+        run: npm run format:check
+
+      - name: Run ESLint
+        run: npm run lint
 
       - name: Run frontend tests
         run: npm test
@@ -42,17 +43,29 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-      - name: Run Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+  rust:
+    name: Rust (fmt, test, clippy)
+    runs-on: windows-latest
 
-      - name: Run ESLint
-        run: npm run lint
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
-      - name: Run clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-
-      - name: Check formatting (Prettier)
-        run: npm run format:check
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
 
       - name: Check formatting (rustfmt)
         run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+      - name: Run clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
