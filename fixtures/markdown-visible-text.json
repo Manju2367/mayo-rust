@@ -1,0 +1,150 @@
+[
+  {
+    "input": "# 買い物",
+    "visible": "買い物"
+  },
+  {
+    "input": "### **太字**な見出し ##",
+    "visible": "太字な見出し"
+  },
+  {
+    "input": "- 牛乳",
+    "visible": "牛乳"
+  },
+  {
+    "input": "- [ ] 卵",
+    "visible": "卵"
+  },
+  {
+    "input": "- [x] 済み",
+    "visible": "済み"
+  },
+  {
+    "input": "- [] 空",
+    "visible": "空"
+  },
+  {
+    "input": "1. 手順",
+    "visible": "手順"
+  },
+  {
+    "input": "10. 手順",
+    "visible": "手順"
+  },
+  {
+    "input": "**太字**と`code`と[文字](https://example.com)",
+    "visible": "太字とcodeと文字"
+  },
+  {
+    "input": "https://example.com/path。次",
+    "visible": "https://example.com/path。次"
+  },
+  {
+    "input": "> - [] 項目",
+    "visible": "> - [] 項目"
+  },
+  {
+    "input": "> # 見出し",
+    "visible": "> # 見出し"
+  },
+  {
+    "input": "    - 項目",
+    "visible": "    - 項目"
+  },
+  {
+    "input": "\t- 項目",
+    "visible": "\t- 項目"
+  },
+  {
+    "input": "文章\n2. 項目",
+    "visible": "文章\n2. 項目"
+  },
+  {
+    "input": "文章\n1. 項目",
+    "visible": "文章\n項目"
+  },
+  {
+    "input": "- 親\n    - 子",
+    "visible": "親\n子"
+  },
+  {
+    "input": "- 親\n  続き行",
+    "visible": "親\n続き行"
+  },
+  {
+    "input": "```\n# コード\n**太字**\n```",
+    "visible": "```\n# コード\n**太字**\n```"
+  },
+  {
+    "input": "    **太字**",
+    "visible": "    **太字**"
+  },
+  {
+    "input": "[文字][id]\n\n[id]: https://example.com",
+    "visible": "[文字][id]\n\n[id]: https://example.com"
+  },
+  {
+    "input": "| a | b |\n|---|---|",
+    "visible": "| a | b |\n|---|---|"
+  },
+  {
+    "input": "a | **太字**",
+    "visible": "a | 太字"
+  },
+  {
+    "input": "![画像](https://example.com/x.png)",
+    "visible": "![画像](https://example.com/x.png)"
+  },
+  {
+    "input": "<https://example.com>",
+    "visible": "<https://example.com>"
+  },
+  {
+    "input": "__太字__",
+    "visible": "__太字__"
+  },
+  {
+    "input": "*斜体*",
+    "visible": "*斜体*"
+  },
+  {
+    "input": "  # 字下げ見出し",
+    "visible": "  字下げ見出し"
+  },
+  {
+    "input": "- **太字**の項目",
+    "visible": "太字の項目"
+  },
+  {
+    "input": "1) 手順",
+    "visible": "手順"
+  },
+  {
+    "input": "* 箇条書き",
+    "visible": "* 箇条書き"
+  },
+  {
+    "input": "+ 箇条書き",
+    "visible": "+ 箇条書き"
+  },
+  {
+    "input": "---",
+    "visible": "---"
+  },
+  {
+    "input": "`a**b`と**c`d**",
+    "visible": "a**bとc`d"
+  },
+  {
+    "input": "#タイトル",
+    "visible": "#タイトル"
+  },
+  {
+    "input": "-項目",
+    "visible": "-項目"
+  },
+  {
+    "input": "**閉じていない",
+    "visible": "**閉じていない"
+  }
+]
