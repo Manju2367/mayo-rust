@@ -366,32 +366,7 @@ function NoteList({
     ],
   );
 
-  async function deletePendingNote() {
-    if (!pendingDelete || isDeleting || isSaving) return;
-
-    const note = pendingDelete;
-    setIsDeleting(true);
-    setDeleteError("");
-    try {
-      await deleteNote(note.filename);
-      const remaining = sortedData.filter((item) => item.filename !== note.filename);
-      setNotes((currentNotes) => currentNotes.filter((item) => item.filename !== note.filename));
-      setSearchResults((currentResults) =>
-        currentResults === null
-          ? null
-          : currentResults.filter((item) => item.filename !== note.filename),
-      );
-      onNoteDeleted(note.filename);
-      setPendingDelete(null);
-      setSelectedFilename(remaining[0]?.filename ?? null);
-    } catch (error) {
-      setDeleteError(getErrorMessage(error, "メモを削除できませんでした。"));
-    } finally {
-      setIsDeleting(false);
-    }
-  }
-
-  async function deleteNoteImmediately(note: NoteSummary) {
+  async function deleteNoteAndUpdate(note: NoteSummary, clearPending: boolean) {
     if (isDeleting || isSaving) return;
     setIsDeleting(true);
     setDeleteError("");
@@ -405,12 +380,22 @@ function NoteList({
           : currentResults.filter((item) => item.filename !== note.filename),
       );
       onNoteDeleted(note.filename);
+      if (clearPending) setPendingDelete(null);
       setSelectedFilename(remaining[0]?.filename ?? null);
     } catch (error) {
       setDeleteError(getErrorMessage(error, "メモを削除できませんでした。"));
     } finally {
       setIsDeleting(false);
     }
+  }
+
+  async function deletePendingNote() {
+    if (!pendingDelete) return;
+    await deleteNoteAndUpdate(pendingDelete, true);
+  }
+
+  async function deleteNoteImmediately(note: NoteSummary) {
+    await deleteNoteAndUpdate(note, false);
   }
 
   function handleListKeydown(event: React.KeyboardEvent<HTMLElement>) {
