@@ -1,7 +1,8 @@
 import { Text } from "@codemirror/state";
 import type { Tree } from "@lezer/common";
-import { GFM, parser } from "@lezer/markdown";
-import { analyzeListLines, parseListLine, type ListLine } from "./markdownInput";
+import { analyzeListLines, markdownParser, parseListLine, type ListLine } from "./markdownInput";
+
+export { markdownParser };
 
 /**
  * ライブ表示・メモ内検索で共有するMarkdown要素の抽出です。
@@ -10,9 +11,6 @@ import { analyzeListLines, parseListLine, type ListLine } from "./markdownInput"
  * fixtures/markdown-visible-text.json の共通フィクスチャで
  * 表示テキストが一致することを契約テストで担保します。
  */
-
-/** ライブ表示用のMarkdownパーサです。GFMはチェックボックスと裸URLのために有効にします。 */
-export const markdownParser = parser.configure([GFM]);
 
 /** 描画しない記法のサブツリーです。中身も生テキストのまま扱います。 */
 const skippedNodes = new Set([
@@ -246,11 +244,12 @@ function listItemElement(
  */
 export function hiddenMarkdownRanges(text: string): MarkdownRange[] {
   const doc = Text.of(text.split("\n"));
+  const tree = markdownParser.parse(text);
   const ranges: MarkdownRange[] = [];
-  for (const element of collectMarkdownElements(markdownParser.parse(text), doc)) {
+  for (const element of collectMarkdownElements(tree, doc)) {
     ranges.push(...element.markerRanges);
   }
-  for (const { lineNumber, continuation } of analyzeListLines(doc)) {
+  for (const { lineNumber, continuation } of analyzeListLines(doc, tree)) {
     if (!continuation) continue;
     const from = doc.line(lineNumber).from;
     ranges.push({ from, to: from + continuation.indentLength });

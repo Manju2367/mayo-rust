@@ -90,6 +90,92 @@ describe("analyzeListLines（対象記法外の生テキスト統一）", () => 
     expect(listKinds("# 見出し\n2. 項目")).toEqual([null, "ordered"]);
     expect(listKinds("文章\n\n2. 項目")).toEqual([null, null, "ordered"]);
   });
+
+  it("フェンス／HTMLブロック内のリスト行はリスト項目にしない", () => {
+    for (const doc of [
+      "```\n1. a\n3. b\n```",
+      "```\n- 項目\n```",
+      "~~~\n- 項目\n~~~",
+      "<div>\n- 項目\n</div>",
+      " <div>\n- 項目",
+      "<div>\n1. a\n3. b\n</div>",
+    ]) {
+      expect(listKinds(doc).every((kind) => kind === null)).toBe(true);
+      expect(run(continueList, doc, doc.length).handled).toBe(false);
+    }
+    // ブロックの後ろのリストは従来通りです。
+    expect(listKinds("```\n- a\n```\n- b")).toEqual([null, null, null, "bullet"]);
+    expect(listKinds("<div>\n- a\n\n- b")).toEqual([null, null, null, "bullet"]);
+  });
+
+  it("フェンス内の番号は編集しても振り直さない", () => {
+    const doc = "```\n1. a\n3. b\n```";
+    const at = doc.indexOf("b");
+    expect(edit(doc, at, at, "x")).toBe("```\n1. a\n3. xb\n```");
+    const html = "<div>\n1. a\n3. b\n</div>";
+    const htmlAt = html.indexOf("b");
+    expect(edit(html, htmlAt, htmlAt, "x")).toBe("<div>\n1. a\n3. xb\n</div>");
+  });
+
+  it("段を飛ばした深い字下げはリスト項目にしない", () => {
+    expect(listKinds("- 親\n        - 子")).toEqual(["bullet", null]);
+    expect(listKinds("- 親\n\n        - 子")).toEqual(["bullet", null, null]);
+    expect(listKinds("- 親\n      - 子")).toEqual(["bullet", null]);
+    expect(listKinds("- [ ] 親\n      - 子")).toEqual(["task", null]);
+    expect(listKinds("- 親\n\t\t- 子")).toEqual(["bullet", null]);
+    // 段に合った入れ子は従来通りで、深い行の後ろでも判定できます。
+    expect(listKinds("- 親\n     - 子")).toEqual(["bullet", "bullet"]);
+    expect(listKinds("- 親\n        - 子\n    - 孫")).toEqual(["bullet", null, "bullet"]);
+    const doc = "- 親\n        - 子";
+    expect(run(continueList, doc, doc.length).handled).toBe(false);
+    expect(run(removeListMarker, doc, doc.indexOf("子")).handled).toBe(false);
+  });
+
+  it("箇条書き直後の番号は1から始まる場合だけリスト項目にする", () => {
+    expect(listKinds("- 項目\n2. 次")).toEqual(["bullet", null]);
+    expect(listKinds("1. a\n- b\n2. c")).toEqual(["ordered", "bullet", null]);
+    expect(listKinds("- 項目\n1. 次")).toEqual(["bullet", "ordered"]);
+    expect(listKinds("- 項目\n\n2. 次")).toEqual(["bullet", null, "ordered"]);
+    expect(listKinds("- 親\n    2. 子")).toEqual(["bullet", null]);
+    expect(listKinds("- 親\n\n    2. 子")).toEqual(["bullet", null, "ordered"]);
+    // 番号リストの入れ子は、開始番号が1でなくてもリスト項目です。
+    expect(listKinds("1. 親\n    2. 子")).toEqual(["ordered", "ordered"]);
+    const doc = "- 項目\n2. 次";
+    expect(run(continueList, doc, doc.length).handled).toBe(false);
+  });
+
+  it("通常行を挟んだ入れ子はリスト項目にする", () => {
+    expect(listKinds("- 親\n通常行\n    - 子")).toEqual(["bullet", null, "bullet"]);
+    const doc = "- 親\n通常行\n    - 子";
+    expect(run(continueList, doc, doc.length).doc).toBe("- 親\n通常行\n    - 子\n    - ");
+    // 親の続き行も、入れ子の後ろで判定できます。
+    const analyzed = analyzeListLines(
+      EditorState.create({ doc: "- 親\n通常行\n    - 子\n  親の続き" }).doc,
+    );
+    expect(analyzed[3].continuation?.parentLineNumber).toBe(1);
+  });
+
+  it("10桁以上の番号と区切り線はリスト項目にしない", () => {
+    expect(listKinds("1234567890. 項目")).toEqual([null]);
+    expect(listKinds("123456789. 項目")).toEqual(["ordered"]);
+    expect(parseListLine("1234567890. 項目")).toBeNull();
+    expect(listKinds("- - -")).toEqual([null]);
+    expect(run(continueList, "- - -", 5).handled).toBe(false);
+    expect(run(removeListMarker, "- - -", 2).handled).toBe(false);
+  });
+
+  it("リスト項目の中のフェンスでは文脈を閉じず、後ろの続き行を判定する", () => {
+    const doc = "- 親\n  ```\n  code\n  ```\n  続き";
+    const analyzed = analyzeListLines(EditorState.create({ doc }).doc);
+    expect(analyzed.map((line) => line.continuation !== null)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
+    expect(run(continueList, doc, doc.length).doc).toBe(`${doc}\n- `);
+  });
 });
 
 describe("continueList（Enterでリスト継続）", () => {
@@ -423,7 +509,7 @@ describe("removeListMarker（Backspaceでリスト解除）", () => {
   });
 
   it("番号リストとチェックボックスも解除し、インデントは残す", () => {
-    const nested = "- 親\n    3. 項目";
+    const nested = "- 親\n    1. 項目";
     expect(run(removeListMarker, nested, nested.length - 2).doc).toBe("- 親\n    項目");
     expect(run(removeListMarker, "- [x] 済み", 6).doc).toBe("済み");
     expect(run(removeListMarker, "- [] 済み", 5).doc).toBe("済み");
@@ -504,12 +590,19 @@ describe("番号リストの再ナンバリング", () => {
   it("通常行や別種類のリストを挟んだら別のリストとして開始番号を維持する", () => {
     const plain = "1. 一つ\n\n9. 九つ\n99. 次";
     expect(edit(plain, plain.length, plain.length, "x")).toBe("1. 一つ\n\n9. 九つ\n10. 次x");
+    // 箇条書き・チェックボックスの直後の番号は、1から始まらないと
+    // リストとして成立しないため、生テキストとして触りません。
     const bullet = "1. 一つ\n- 箇条\n9. 九つ\n99. 次";
     expect(edit(bullet, bullet.length, bullet.length, "x")).toBe(
-      "1. 一つ\n- 箇条\n9. 九つ\n10. 次x",
+      "1. 一つ\n- 箇条\n9. 九つ\n99. 次x",
     );
     const task = "1. 一つ\n- [ ] 未完\n9. 九つ\n99. 次";
-    expect(edit(task, task.length, task.length, "x")).toBe("1. 一つ\n- [ ] 未完\n9. 九つ\n10. 次x");
+    expect(edit(task, task.length, task.length, "x")).toBe("1. 一つ\n- [ ] 未完\n9. 九つ\n99. 次x");
+    // 空行を挟めば別の番号リストとして成立し、開始番号を維持して連番に直します。
+    const separated = "1. 一つ\n- 箇条\n\n9. 九つ\n99. 次";
+    expect(edit(separated, separated.length, separated.length, "x")).toBe(
+      "1. 一つ\n- 箇条\n\n9. 九つ\n10. 次x",
+    );
     // 空行を消して2つのリストがつながったら、後ろも振り直します。
     const merged = "1. 一つ\n\n9. 二つ";
     const blankAt = merged.indexOf("\n\n");
@@ -532,11 +625,11 @@ describe("番号リストの再ナンバリング", () => {
     expect(edit(nested, nestedEnd, nestedEnd, "x")).toBe(
       "1. 一つx\n    1. 子\n    2. 子2\n2. 二つ",
     );
-    // 親項目が違う入れ子同士は別のリストで、開始番号を維持します。
-    const parents = "- 親1\n    1. 子\n    9. 子2\n- 親2\n    5. 子\n    9. 子2";
+    // 親項目が違う入れ子同士は別のリストとして、それぞれ振り直します。
+    const parents = "- 親1\n    1. 子\n    9. 子2\n- 親2\n    1. 子\n    9. 子2";
     const parentsEnd = parents.indexOf("\n");
     expect(edit(parents, parentsEnd, parentsEnd, "x")).toBe(
-      "- 親1x\n    1. 子\n    2. 子2\n- 親2\n    5. 子\n    6. 子2",
+      "- 親1x\n    1. 子\n    2. 子2\n- 親2\n    1. 子\n    2. 子2",
     );
     // 親項目の続き行を挟んだ入れ子は、文脈が閉じた別のリストです。
     const closed = "- 親\n    1. 子\n  親の続き\n    9. 子2\n    99. 子3";
@@ -565,10 +658,16 @@ describe("番号リストの再ナンバリング", () => {
     );
   });
 
-  it("区切り文字と番号の桁数は項目ごとに保つ", () => {
+  it("区切り文字が変わると別のリストとして開始番号を維持し、桁数は保つ", () => {
     const delimiter = "1. 一つ\n9) 二つ";
     const delimiterEnd = delimiter.indexOf("\n");
-    expect(edit(delimiter, delimiterEnd, delimiterEnd, "x")).toBe("1. 一つx\n2) 二つ");
+    expect(edit(delimiter, delimiterEnd, delimiterEnd, "x")).toBe("1. 一つx\n9) 二つ");
+    // 同じ区切り文字同士は1つのリストとして振り直します。
+    const sameDelimiter = "1) 一つ\n9) 二つ\n5. 三つ\n9. 四つ";
+    const sameDelimiterEnd = sameDelimiter.indexOf("\n");
+    expect(edit(sameDelimiter, sameDelimiterEnd, sameDelimiterEnd, "x")).toBe(
+      "1) 一つx\n2) 二つ\n5. 三つ\n6. 四つ",
+    );
     const leadingZero = "01. 一つ\n09. 二つ\n    続き";
     const leadingZeroEnd = leadingZero.indexOf("\n");
     expect(edit(leadingZero, leadingZeroEnd, leadingZeroEnd, "x")).toBe(
