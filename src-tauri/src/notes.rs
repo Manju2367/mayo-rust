@@ -103,7 +103,11 @@ fn markdown_plain_text(first_line: &str) -> String {
         .count();
     let indent_width = indent_width(&first_line[..indent_len]);
     let rest = &first_line[indent_len..];
-    if indent_width >= 4 || (indent_len <= 3 && rest.starts_with('>')) {
+    // 引用・深い字下げ・フェンス開始行は対象記法外のため、そのまま残します。
+    if indent_width >= 4
+        || (indent_len <= 3
+            && (rest.starts_with('>') || rest.starts_with("```") || rest.starts_with("~~~")))
+    {
         return first_line.trim().to_owned();
     }
     let mut text = first_line.trim_start().to_owned();
@@ -133,6 +137,10 @@ fn markdown_plain_text(first_line: &str) -> String {
 /// 箇条書き・番号リスト・チェックボックスの行頭記号を除きます。
 /// リストとして成立していない場合はNoneを返します。
 fn strip_list_marker(text: &str) -> Option<&str> {
+    // 区切り線（- - - など）はリストではないため、そのまま残します。
+    if is_thematic_break(text) {
+        return None;
+    }
     let rest = if let Some(rest) = text
         .strip_prefix("- ")
         .or_else(|| text.strip_prefix("* "))
@@ -140,9 +148,9 @@ fn strip_list_marker(text: &str) -> Option<&str> {
     {
         rest
     } else {
-        // 番号リスト（1. / 1) の後に空白）です。
+        // 番号リスト（1. / 1) の後に空白）です。番号は1〜9桁までです。
         let digits = text.chars().take_while(|c| c.is_ascii_digit()).count();
-        if digits == 0 {
+        if digits == 0 || digits > 9 {
             return None;
         }
         let after_digits = &text[digits..];
@@ -486,21 +494,53 @@ pub fn list_notes(app: AppHandle) -> Result<Vec<NoteSummary>, String> {
     Ok(notes)
 }
 
+/// リスト項目の文脈です。続き行と入れ子の判定に使います。
+#[derive(Clone)]
+struct ListContext {
+    /// 行頭インデントの文字数です。
+    indent_len: usize,
+    /// 本文開始位置（インデント＋記号幅）です。
+    marker_len: usize,
+    /// 入れ子として受け付ける字下げ幅の基準です。
+    /// チェックボックスでは記号部分（- ）までで、[ ] は含みません。
+    cap_base: usize,
+    /// 番号リストかどうかです。
+    ordered: bool,
+}
+
+/// HTMLブロックの終わり方です。
+enum HtmlBlockEnd {
+    /// 空行で終わります。
+    BlankLine,
+    /// 指定タグの閉じタグで終わります。
+    ClosingTag(String),
+    /// 指定文字列を含む行で終わります。
+    Marker(&'static str),
+}
+
 /// Markdownライブ表示で見えている文字だけを取り出します。
 /// 一覧検索では、隠れている記号（見出しの#、太字の**、箇条書きや
 /// チェックボックスの記号、リンクのURL部分など）だけの一致を
 /// ヒットとして数えないために使います。リスト記号は種類によらず
 /// 構造として除き、描画しない記法（コードブロック・表・画像など）は
 /// 生テキストのまま残します。
+/// リスト項目かどうかの判定は、表示・メモ内検索（lezer）に揃えます。
+/// フェンス／HTMLブロック内、深すぎる字下げ、段落を割り込めない番号、
+/// 区切り線、10桁以上の番号は生テキストとして扱います。
 fn markdown_visible_text(content: &str) -> String {
     let mut visible_lines = Vec::new();
-    // 続き行判定のためのリスト文脈です（行頭インデント長、本文開始位置）。
-    let mut list_stack: Vec<(usize, usize)> = Vec::new();
-    // 空行を挟んだ入れ子項目の親文脈です。続き行の判定には使いません。
+    // 続き行判定のためのリスト文脈です。
+    let mut list_stack: Vec<ListContext> = Vec::new();
+    // 入れ子項目を受け付けるための親文脈です。通常行や生テキスト行を
+    // 挟んでも、項目の中の段落が続いている間は残します。
+    let mut parent_stack: Vec<ListContext> = Vec::new();
+    // 空行を挟んだかどうかです。続き行の判定には使いません。
     let mut separated_by_blank = false;
-    // 段落直後の番号リスト判定に使います。
-    let mut previous_line_was_paragraph = false;
+    let mut after_blank = false;
+    // 段落が開いているかどうかです。番号リストの割り込み判定に使います。
+    let mut paragraph_open = false;
     let mut fence: Option<(char, usize)> = None;
+    let mut html_block: Option<HtmlBlockEnd> = None;
 
     for line in content.lines() {
         let trimmed = line.trim_start();
@@ -511,96 +551,172 @@ fn markdown_visible_text(content: &str) -> String {
             if closing >= fence_len && trimmed[closing..].trim().is_empty() {
                 fence = None;
             }
-            previous_line_was_paragraph = false;
+            paragraph_open = false;
+            continue;
+        }
+        // HTMLブロックの中身も生テキストのまま表示されます。
+        if let Some(end) = &html_block {
+            visible_lines.push(line.to_owned());
+            let finished = match end {
+                HtmlBlockEnd::BlankLine => line.trim().is_empty(),
+                HtmlBlockEnd::ClosingTag(tag) => {
+                    line.to_ascii_lowercase().contains(&format!("</{tag}"))
+                }
+                HtmlBlockEnd::Marker(marker) => line.contains(marker),
+            };
+            if finished {
+                html_block = None;
+                paragraph_open = false;
+                after_blank = line.trim().is_empty();
+                separated_by_blank = after_blank;
+            }
             continue;
         }
         let fence_char = trimmed.chars().next().filter(|c| *c == '`' || *c == '~');
         if let Some(fence_char) = fence_char {
             let fence_len = trimmed.chars().take_while(|c| *c == fence_char).count();
             if fence_len >= 3 && line.len() - trimmed.len() <= 3 {
+                // 項目の中のフェンスでは項目の文脈を閉じません。
+                if line.len() - trimmed.len() == 0 || parent_stack.is_empty() {
+                    list_stack.clear();
+                    parent_stack.clear();
+                }
                 fence = Some((fence_char, fence_len));
                 visible_lines.push(line.to_owned());
-                list_stack.clear();
-                separated_by_blank = false;
-                previous_line_was_paragraph = false;
+                paragraph_open = false;
+                after_blank = false;
                 continue;
             }
         }
+        if let Some(end) = html_block_start(line, paragraph_open) {
+            // 項目の中のHTMLブロックでは項目の文脈を閉じません。
+            let indent_len = line.chars().take_while(|c| *c == ' ').count();
+            if indent_len == 0 || parent_stack.is_empty() {
+                list_stack.clear();
+                parent_stack.clear();
+            }
+            // 開始行で終わる形（<!-- ... --> など）は状態を持ち越しません。
+            let finished_on_start_line = match &end {
+                HtmlBlockEnd::BlankLine => false,
+                HtmlBlockEnd::ClosingTag(tag) => {
+                    line.to_ascii_lowercase().contains(&format!("</{tag}"))
+                }
+                HtmlBlockEnd::Marker(marker) => {
+                    line[marker.len().min(line.len())..].contains(marker)
+                }
+            };
+            if !finished_on_start_line {
+                html_block = Some(end);
+            }
+            visible_lines.push(line.to_owned());
+            paragraph_open = false;
+            after_blank = false;
+            continue;
+        }
         // 表・HTMLは描画しないため生テキストのままにします。
         if trimmed.starts_with('|') || trimmed.starts_with('<') {
-            previous_line_was_paragraph = trimmed.starts_with('|');
+            let indent_len = line.chars().take_while(|c| *c == ' ').count();
+            if indent_len == 0 || parent_stack.is_empty() {
+                list_stack.clear();
+                parent_stack.clear();
+            }
+            paragraph_open = trimmed.starts_with('|');
+            after_blank = false;
             visible_lines.push(line.to_owned());
-            list_stack.clear();
-            separated_by_blank = false;
             continue;
         }
         // 引用は対象記法外のため、中のリストも含めて生テキストにします。
         let quote_indent = line.chars().take_while(|c| *c == ' ').count();
         if quote_indent <= 3 && line[quote_indent..].starts_with('>') {
+            if quote_indent == 0 || parent_stack.is_empty() {
+                list_stack.clear();
+                parent_stack.clear();
+            }
+            visible_lines.push(line.to_owned());
+            paragraph_open = true;
+            after_blank = false;
+            continue;
+        }
+        // 区切り線は生テキストのままにし、リストの文脈を閉じます。
+        if is_thematic_break(line) {
             visible_lines.push(line.to_owned());
             list_stack.clear();
+            parent_stack.clear();
             separated_by_blank = false;
-            previous_line_was_paragraph = true;
+            after_blank = false;
+            paragraph_open = false;
             continue;
         }
 
         if line.trim().is_empty() {
             // 空の続き行（スペースだけ）も続き行として扱い、インデントを除きます。
             let indent = line.chars().take_while(|c| *c == ' ').count();
-            let is_continuation = indent > 0
-                && !separated_by_blank
-                && line[indent..].chars().all(|c| c == ' ' || c == '\t')
-                && find_continuation_context(&list_stack, indent).is_some();
-            if is_continuation {
-                separated_by_blank = false;
-            } else if !list_stack.is_empty() {
-                separated_by_blank = true;
-            }
-            previous_line_was_paragraph = false;
-            visible_lines.push(if is_continuation {
-                line[indent..].to_owned()
+            let context_index = if indent > 0 && !separated_by_blank {
+                find_continuation_context(&list_stack, indent)
             } else {
-                line.to_owned()
-            });
+                None
+            };
+            if let Some(context_index) = context_index
+                && line[indent..].chars().all(|c| c == ' ' || c == '\t')
+            {
+                list_stack.truncate(context_index + 1);
+                parent_stack = list_stack.clone();
+                separated_by_blank = false;
+                after_blank = false;
+                paragraph_open = false;
+                visible_lines.push(line[indent..].to_owned());
+            } else {
+                separated_by_blank = true;
+                after_blank = true;
+                paragraph_open = false;
+                visible_lines.push(line.to_owned());
+            }
             continue;
         }
 
         if let Some(visible) = strip_heading_marker(line) {
             visible_lines.push(visible_inline_markdown(&visible));
             list_stack.clear();
+            parent_stack.clear();
             separated_by_blank = false;
-            previous_line_was_paragraph = false;
+            after_blank = false;
+            paragraph_open = false;
             continue;
         }
 
         if let Some(list) = parse_visible_list_line(line) {
-            // 文脈のない深いインデントはコードブロックとして生テキストにします。
-            let parentless_deep_indent = list.indent_width >= 4 && list_stack.is_empty();
-            // 段落直後の番号リストは、1から始まる場合だけリストになります。
-            let ordered_after_paragraph = previous_line_was_paragraph
-                && list
-                    .number
-                    .is_some_and(|(number, digits)| !(number == 1 && digits == 1));
-            if parentless_deep_indent || ordered_after_paragraph {
-                visible_lines.push(if parentless_deep_indent {
+            if !accept_visible_list_line(&list, &parent_stack, paragraph_open) {
+                // リストとして成立していない行は生テキストです。
+                // 段落の続きなら記号以外のインライン記法は表示通り除き、
+                // コードブロックならそのまま残します。
+                let deep_code = list.indent_width >= 4 && !paragraph_open;
+                visible_lines.push(if deep_code {
                     line.to_owned()
                 } else {
                     visible_inline_markdown(line)
                 });
                 list_stack.clear();
                 separated_by_blank = false;
-                previous_line_was_paragraph = !parentless_deep_indent;
+                after_blank = false;
+                paragraph_open = true;
                 continue;
             }
-            separated_by_blank = false;
-            previous_line_was_paragraph = false;
-            while list_stack
+            while parent_stack
                 .last()
-                .is_some_and(|(indent_len, _)| *indent_len >= list.indent_len)
+                .is_some_and(|context| context.indent_len >= list.indent_len)
             {
-                list_stack.pop();
+                parent_stack.pop();
             }
-            list_stack.push((list.indent_len, list.marker_len));
+            parent_stack.push(ListContext {
+                indent_len: list.indent_len,
+                marker_len: list.marker_len,
+                cap_base: list.cap_base,
+                ordered: list.number.is_some(),
+            });
+            list_stack = parent_stack.clone();
+            separated_by_blank = false;
+            after_blank = false;
+            paragraph_open = true;
             visible_lines.push(visible_inline_markdown(&list.content));
             continue;
         }
@@ -611,19 +727,27 @@ fn markdown_visible_text(content: &str) -> String {
             && let Some(context_index) = find_continuation_context(&list_stack, indent)
         {
             list_stack.truncate(context_index + 1);
+            parent_stack = list_stack.clone();
             separated_by_blank = false;
-            previous_line_was_paragraph = false;
+            after_blank = false;
+            paragraph_open = true;
             visible_lines.push(visible_inline_markdown(&line[indent..]));
             continue;
         }
 
-        // 親文脈のない深い字下げはコードブロックとして生テキストにします。
+        // 通常行です。空行の後ろならリストの文脈は閉じていますが、
+        // 項目の中の段落の続きなら、入れ子項目の親文脈は残します。
         let indent_len = line.chars().take_while(|c| *c == ' ' || *c == '\t').count();
         let deep_indent = indent_width(&line[..indent_len]) >= 4;
+        let deep_code = deep_indent && parent_stack.is_empty() && !paragraph_open;
+        if after_blank {
+            parent_stack.clear();
+        }
         list_stack.clear();
         separated_by_blank = false;
-        previous_line_was_paragraph = !deep_indent && is_paragraph_line(line);
-        visible_lines.push(if deep_indent {
+        paragraph_open = paragraph_open || is_paragraph_line(line);
+        after_blank = false;
+        visible_lines.push(if deep_code {
             line.to_owned()
         } else {
             visible_inline_markdown(line)
@@ -633,10 +757,199 @@ fn markdown_visible_text(content: &str) -> String {
 }
 
 /// 続き行の位置に合うリスト文脈を探します（本文開始位置か、そこから4単位で深い位置）。
-fn find_continuation_context(stack: &[(usize, usize)], indent: usize) -> Option<usize> {
-    stack.iter().rposition(|(_, content_indent)| {
-        indent >= *content_indent && (indent - content_indent).is_multiple_of(4)
+fn find_continuation_context(stack: &[ListContext], indent: usize) -> Option<usize> {
+    stack.iter().rposition(|context| {
+        indent >= context.marker_len && (indent - context.marker_len).is_multiple_of(4)
     })
+}
+
+/// リスト行として成立するかどうかを判定します。
+/// 深すぎる字下げはコードブロック・段落の続きとして生テキストにし、
+/// 番号リストは段落を割り込める場合（1から始まる、同じ段の番号リストの
+/// 続き、番号リストの入れ子など）だけ受け付けます。
+fn accept_visible_list_line(
+    list: &VisibleListLine,
+    parent_stack: &[ListContext],
+    paragraph_open: bool,
+) -> bool {
+    let candidate = parent_stack
+        .iter()
+        .rev()
+        .find(|context| context.indent_len < list.indent_len);
+    if list.indent_width >= 4 {
+        match candidate {
+            None => return false,
+            Some(parent) if list.indent_width > parent.cap_base + 3 => return false,
+            _ => {}
+        }
+    }
+    if let Some((number, digits)) = list.number
+        && paragraph_open
+        && !(number == 1 && digits == 1)
+    {
+        // 同じ段の番号リストの続き（区切り文字が変わる場合も含む）です。
+        if parent_stack
+            .iter()
+            .rev()
+            .find(|context| context.indent_len == list.indent_len)
+            .is_some_and(|context| context.ordered)
+        {
+            return true;
+        }
+        // 番号リストの入れ子です。同じ段に箇条書きがある場合は除きます。
+        if candidate.is_some_and(|context| context.ordered) {
+            return !parent_stack
+                .last()
+                .is_some_and(|context| context.indent_len == list.indent_len && !context.ordered);
+        }
+        // 入れ子の番号リストから浅い段へ戻る場合です。
+        if parent_stack
+            .last()
+            .is_some_and(|context| context.indent_len > list.indent_len && context.ordered)
+        {
+            return true;
+        }
+        return false;
+    }
+    true
+}
+
+/// 区切り線（- - - など）かどうかを返します。
+fn is_thematic_break(line: &str) -> bool {
+    // 深い字下げでも、項目の中では区切り線として扱います。
+    // 親のない場合はコードブロックですが、生テキストである点は同じです。
+    let mut marks = line.chars().filter(|c| *c != ' ' && *c != '\t');
+    let Some(first) = marks.next() else {
+        return false;
+    };
+    matches!(first, '-' | '*' | '_')
+        && marks.all(|c| c == first)
+        && line.chars().filter(|c| *c == first).count() >= 3
+}
+
+/// HTMLブロックの開始行なら、その終わり方を返します。
+/// 段落の途中では、ブロックタグ以外のタグはHTMLブロックになりません。
+fn html_block_start(line: &str, paragraph_open: bool) -> Option<HtmlBlockEnd> {
+    let indent_len = line.chars().take_while(|c| *c == ' ').count();
+    if indent_len > 3 {
+        return None;
+    }
+    let rest = &line[indent_len..];
+    if rest.starts_with("<!--") {
+        return Some(HtmlBlockEnd::Marker("-->"));
+    }
+    if rest.starts_with("<?") {
+        return Some(HtmlBlockEnd::Marker("?>"));
+    }
+    if rest.starts_with("<![CDATA[") {
+        return Some(HtmlBlockEnd::Marker("]]>"));
+    }
+    if rest.starts_with("<!")
+        && rest[2..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_uppercase())
+    {
+        return Some(HtmlBlockEnd::Marker(">"));
+    }
+    let after_open = rest.strip_prefix('<')?;
+    let closing = after_open.starts_with('/');
+    let tag_source = after_open.strip_prefix('/').unwrap_or(after_open);
+    let tag_len = tag_source
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .count();
+    if tag_len == 0
+        || !tag_source
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic())
+    {
+        return None;
+    }
+    let tag = tag_source[..tag_len].to_ascii_lowercase();
+    let after_tag = &tag_source[tag_len..];
+    if !(after_tag.is_empty()
+        || after_tag.starts_with([' ', '\t', '>'])
+        || after_tag.starts_with("/>"))
+    {
+        return None;
+    }
+    if !closing && matches!(tag.as_str(), "pre" | "script" | "style" | "textarea") {
+        return Some(HtmlBlockEnd::ClosingTag(tag));
+    }
+    const BLOCK_TAGS: &[&str] = &[
+        "address",
+        "article",
+        "aside",
+        "base",
+        "basefont",
+        "blockquote",
+        "body",
+        "caption",
+        "center",
+        "col",
+        "colgroup",
+        "dd",
+        "details",
+        "dialog",
+        "dir",
+        "div",
+        "dl",
+        "dt",
+        "fieldset",
+        "figcaption",
+        "figure",
+        "footer",
+        "form",
+        "frame",
+        "frameset",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "head",
+        "header",
+        "hr",
+        "html",
+        "iframe",
+        "legend",
+        "li",
+        "link",
+        "main",
+        "menu",
+        "menuitem",
+        "nav",
+        "noframes",
+        "ol",
+        "optgroup",
+        "option",
+        "p",
+        "param",
+        "search",
+        "section",
+        "summary",
+        "table",
+        "tbody",
+        "td",
+        "tfoot",
+        "th",
+        "thead",
+        "title",
+        "tr",
+        "track",
+        "ul",
+    ];
+    if BLOCK_TAGS.contains(&tag.as_str()) {
+        return Some(HtmlBlockEnd::BlankLine);
+    }
+    // ブロックタグ以外は、タグだけで行が終わる場合だけHTMLブロックです。
+    if !paragraph_open && rest.trim_end().ends_with('>') && !rest[1..].contains('<') {
+        return Some(HtmlBlockEnd::BlankLine);
+    }
+    None
 }
 
 /// 見出し記号と前後の空白を除きます。見出しでなければNoneを返します。
@@ -701,18 +1014,7 @@ fn is_paragraph_line(line: &str) -> bool {
         return false;
     }
     // 区切り線（--- など）は段落ではありません。
-    let mut marks = trimmed.chars().filter(|c| !c.is_whitespace());
-    if let Some(first) = marks.next()
-        && matches!(first, '-' | '*' | '_')
-        && trimmed
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .all(|c| c == first)
-        && trimmed.chars().filter(|c| *c == first).count() >= 3
-    {
-        return false;
-    }
-    true
+    !is_thematic_break(line)
 }
 
 /// 表示テキスト化のためのリスト行の分解です。
@@ -720,6 +1022,8 @@ struct VisibleListLine {
     indent_len: usize,
     indent_width: usize,
     marker_len: usize,
+    /// 入れ子として受け付ける字下げ幅の基準です。
+    cap_base: usize,
     /// 番号リストの番号と桁数です。
     number: Option<(usize, usize)>,
     content: String,
@@ -728,7 +1032,7 @@ struct VisibleListLine {
 /// リスト行なら分解します。リスト記号は種類によらず構造として除き、
 /// 本文だけを残します。
 /// 「*」や「+」の箇条書きはライブ表示の対象外で生テキストのままのため、
-/// ここではリストとして扱いません。
+/// ここではリストとして扱いません。番号は1〜9桁までです。
 fn parse_visible_list_line(line: &str) -> Option<VisibleListLine> {
     let indent_len = line.chars().take_while(|c| *c == ' ' || *c == '\t').count();
     let rest = &line[indent_len..];
@@ -759,13 +1063,14 @@ fn parse_visible_list_line(line: &str) -> Option<VisibleListLine> {
             indent_len,
             indent_width: indent_width(&line[..indent_len]),
             marker_len: line.len() - content.len(),
+            cap_base: indent_len + 1 + spaces,
             number: None,
             content: content.to_owned(),
         });
     }
 
     let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
-    if digits == 0 {
+    if digits == 0 || digits > 9 {
         return None;
     }
     let after_digits = &rest[digits..];
@@ -786,6 +1091,7 @@ fn parse_visible_list_line(line: &str) -> Option<VisibleListLine> {
         indent_len,
         indent_width: indent_width(&line[..indent_len]),
         marker_len: line.len() - content.len(),
+        cap_base: line.len() - content.len(),
         number: rest[..digits].parse().ok().map(|number| (number, digits)),
         content: content.to_owned(),
     })
@@ -1421,6 +1727,11 @@ mod tests {
         assert_eq!(markdown_plain_text("#タイトル"), "#タイトル");
         assert_eq!(markdown_plain_text("-項目"), "-項目");
         assert_eq!(markdown_plain_text("**閉じていない"), "**閉じていない");
+        // 区切り線・10桁以上の番号・フェンス開始行もそのまま残します。
+        assert_eq!(markdown_plain_text("- - -"), "- - -");
+        assert_eq!(markdown_plain_text("1234567890. 項目"), "1234567890. 項目");
+        assert_eq!(markdown_plain_text("123456789. 項目"), "項目");
+        assert_eq!(markdown_plain_text("```"), "```");
     }
 
     #[test]
@@ -1511,6 +1822,30 @@ mod tests {
         // 親文脈のある入れ子は、空行を挟んでも従来通りです。
         assert_eq!(markdown_visible_text("- 親\n    - 子"), "親\n子");
         assert_eq!(markdown_visible_text("- 親\n\n    - 子"), "親\n\n子");
+        // フェンス／HTMLブロック内のリストは生テキストのままです。
+        assert_eq!(
+            markdown_visible_text("```\n1. a\n3. b\n```"),
+            "```\n1. a\n3. b\n```"
+        );
+        assert_eq!(
+            markdown_visible_text("<div>\n- 項目\n</div>"),
+            "<div>\n- 項目\n</div>"
+        );
+        // 段を飛ばした字下げ・箇条書き直後の番号・10桁・区切り線も生テキストです。
+        assert_eq!(
+            markdown_visible_text("- 親\n        - 子"),
+            "親\n        - 子"
+        );
+        assert_eq!(markdown_visible_text("- 項目\n2. 次"), "項目\n2. 次");
+        assert_eq!(
+            markdown_visible_text("- 親\n通常行\n    - 子"),
+            "親\n通常行\n子"
+        );
+        assert_eq!(
+            markdown_visible_text("1234567890. 項目"),
+            "1234567890. 項目"
+        );
+        assert_eq!(markdown_visible_text("- - -"), "- - -");
     }
 
     #[test]

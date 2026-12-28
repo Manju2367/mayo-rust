@@ -146,5 +146,157 @@
   {
     "input": "**閉じていない",
     "visible": "**閉じていない"
+  },
+  {
+    "input": "```\n1. a\n3. b\n```",
+    "visible": "```\n1. a\n3. b\n```"
+  },
+  {
+    "input": "~~~\n- 項目\n~~~",
+    "visible": "~~~\n- 項目\n~~~"
+  },
+  {
+    "input": "<div>\n- 項目\n</div>",
+    "visible": "<div>\n- 項目\n</div>"
+  },
+  {
+    "input": " <div>\n- 項目",
+    "visible": " <div>\n- 項目"
+  },
+  {
+    "input": "```\n- a\n```\n- b",
+    "visible": "```\n- a\n```\nb"
+  },
+  {
+    "input": "- 親\n        - 子",
+    "visible": "親\n        - 子"
+  },
+  {
+    "input": "- 親\n\n        - 子",
+    "visible": "親\n\n        - 子"
+  },
+  {
+    "input": "- 親\n      - 子",
+    "visible": "親\n      - 子"
+  },
+  {
+    "input": "- [ ] 親\n      - 子",
+    "visible": "親\n      - 子"
+  },
+  {
+    "input": "- 親\n\t\t- 子",
+    "visible": "親\n\t\t- 子"
+  },
+  {
+    "input": "- 項目\n2. 次",
+    "visible": "項目\n2. 次"
+  },
+  {
+    "input": "1. a\n- b\n2. c",
+    "visible": "a\nb\n2. c"
+  },
+  {
+    "input": "- 親\n    2. 子",
+    "visible": "親\n    2. 子"
+  },
+  {
+    "input": "- 親\n\n    2. 子",
+    "visible": "親\n\n子"
+  },
+  {
+    "input": "1. 親\n    2. 子",
+    "visible": "親\n子"
+  },
+  {
+    "input": "- 親\n通常行\n    - 子",
+    "visible": "親\n通常行\n子"
+  },
+  {
+    "input": "- 親\n通常行\n    - 子\n  親の続き",
+    "visible": "親\n通常行\n子\n親の続き"
+  },
+  {
+    "input": "1234567890. 項目",
+    "visible": "1234567890. 項目"
+  },
+  {
+    "input": "123456789. 項目",
+    "visible": "項目"
+  },
+  {
+    "input": "- - -",
+    "visible": "- - -"
+  },
+  {
+    "input": "1. a\n5) b",
+    "visible": "a\nb"
+  },
+  {
+    "input": "- 親\n  ```\n  code\n  ```\n  続き",
+    "visible": "親\n  ```\n  code\n  ```\n続き"
+  },
+  {
+    "input": "<span>\n- 項目",
+    "visible": "<span>\n- 項目"
+  },
+  {
+    "input": "<pre>\n- 項目\n\n- 次\n</pre>\n- 後",
+    "visible": "<pre>\n- 項目\n\n- 次\n</pre>\n後"
+  },
+  {
+    "input": "<!--\n- 項目\n-->\n- 後",
+    "visible": "<!--\n- 項目\n-->\n後"
+  },
+  {
+    "input": "- 親\n    - 子\n  親の続き",
+    "visible": "親\n子\n親の続き"
+  },
+  {
+    "input": "- 親\n\n    - 子\n  親の続き",
+    "visible": "親\n\n子\n親の続き"
+  },
+  {
+    "input": "1. a\n5) b\n9) c",
+    "visible": "a\nb\nc"
+  },
+  {
+    "input": "- a\n\n5. b\n9. c",
+    "visible": "a\n\nb\nc"
+  },
+  {
+    "input": "文章\n- a\n2. b",
+    "visible": "文章\na\n2. b"
+  },
+  {
+    "input": "- a\n  続き\n2. b",
+    "visible": "a\n続き\n2. b"
+  },
+  {
+    "input": "1. a\n   続き\n5) b",
+    "visible": "a\n続き\nb"
+  },
+  {
+    "input": "- 親\n    1. 子\n5. 兄弟",
+    "visible": "親\n子\n兄弟"
+  },
+  {
+    "input": "- 親\n    - 子\n5. 兄弟",
+    "visible": "親\n子\n5. 兄弟"
+  },
+  {
+    "input": "<div>\n- a\n\n- b",
+    "visible": "<div>\n- a\n\nb"
+  },
+  {
+    "input": "```js\n- a\n```\n2. b",
+    "visible": "```js\n- a\n```\nb"
+  },
+  {
+    "input": "- a\n---\n- b",
+    "visible": "a\n---\nb"
+  },
+  {
+    "input": "- a\n- - -\n    - b",
+    "visible": "a\n- - -\n    - b"
   }
 ]

@@ -8,6 +8,8 @@ import {
 } from "@codemirror/state";
 import { ensureSyntaxTree, indentUnit } from "@codemirror/language";
 import { EditorView, ViewPlugin, keymap, type Command } from "@codemirror/view";
+import type { Tree } from "@lezer/common";
+import { GFM, parser } from "@lezer/markdown";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 /**
@@ -27,6 +29,9 @@ interface TextChange {
   to?: number;
   insert?: string;
 }
+
+/** ライブ表示用のMarkdownパーサです。GFMはチェックボックスと裸URLのために有効にします。 */
+export const markdownParser = parser.configure([GFM]);
 
 /** インデント1段分のスペース数です。 */
 export const LIST_INDENT_SPACES = 4;
@@ -50,7 +55,9 @@ export interface ListLine {
 }
 
 // チェックボックスは - [ ] / - [x] のほか、中に空白のない - [] も受け付けます。
-const listLinePattern = /^([ \t]*)(?:(-)([ \t]+)(\[(?: |x|X)?\][ \t]+)?|(\d+)([.)])([ \t]+))(.*)$/;
+// 番号はMarkdownの仕様通り1〜9桁までです（10桁以上はただの文字列です）。
+const listLinePattern =
+  /^([ \t]*)(?:(-)([ \t]+)(\[(?: |x|X)?\][ \t]+)?|(\d{1,9})([.)])([ \t]+))(.*)$/;
 
 /** 行テキストがリスト項目なら分解し、そうでなければnullを返します。 */
 export function parseListLine(text: string): ListLine | null {
@@ -115,8 +122,143 @@ export interface AnalyzedListLine {
 }
 
 /**
+ * 描画しないブロック記法です。中身の行は生テキストのまま扱い、
+ * リスト項目・続き行のどちらにもしません。
+ */
+const skippedBlockNodes = new Set(["Blockquote", "FencedCode", "CodeBlock", "Table", "HTMLBlock"]);
+
+/** リスト項目の文脈です。続き行の判定に使います。 */
+interface ListContext {
+  lineNumber: number;
+  /** 行頭インデントの文字数です。 */
+  indentLength: number;
+  /** 本文開始位置（インデント＋記号幅）です。 */
+  contentIndent: number;
+  level: number;
+  /** この項目の続き行を1段浅くしたときの行頭スペース数です。 */
+  shallowerIndent: number;
+}
+
+/** lezerツリー上のリスト項目1件分の情報です。 */
+interface TreeListItem {
+  lineNumber: number;
+  markerText: string;
+  /** 行頭で分解できた場合の分解です。同行入れ子や対象外の記号ではnullです。 */
+  parsed: ListLine | null;
+}
+
+/**
+ * lezerツリーから、対象記法のリスト項目の行と、生テキストのブロック行を集めます。
+ *
+ * リスト項目かどうかは表示・メモ内検索と同じlezerの判定を正とします。
+ * フェンス／HTMLブロック内、深すぎる字下げ、段落を割り込めない番号、
+ * 区切り線、10桁以上の番号などはlezerがリスト項目にしないため、
+ * 入力側でもリストとして扱いません。逆に通常行を挟んだ入れ子のように
+ * lezerがリスト項目にする行は、入力側でもリストとして扱います。
+ * 「*」「+」の箇条書きは対象記法外のため、その中に入れ子になった
+ * 項目も対象にしません（表示側の固定幅表示とも揃えます）。
+ */
+function classifyListLines(
+  doc: Text,
+  tree: Tree,
+): {
+  supported: Map<number, { list: ListLine; ancestors: TreeListItem[] }>;
+  rawLines: Map<number, boolean>;
+} {
+  const supported = new Map<number, { list: ListLine; ancestors: TreeListItem[] }>();
+  // 生テキスト行の行番号から、そのブロックがリスト項目の中にあるかどうかへの対応です。
+  const rawLines = new Map<number, boolean>();
+
+  function visit(node: ReturnType<Tree["cursor"]>["node"], ancestors: TreeListItem[]) {
+    if (skippedBlockNodes.has(node.name)) {
+      const firstLine = doc.lineAt(node.from).number;
+      const lastLine = doc.lineAt(Math.max(node.from, node.to - 1)).number;
+      for (let lineNumber = firstLine; lineNumber <= lastLine; lineNumber += 1) {
+        if (!rawLines.has(lineNumber)) rawLines.set(lineNumber, ancestors.length > 0);
+      }
+      return;
+    }
+
+    let childAncestors = ancestors;
+    if (node.name === "ListItem") {
+      const listMark = node.getChild("ListMark");
+      const line = listMark ? doc.lineAt(listMark.from) : doc.lineAt(node.from);
+      const parsed = parseListLine(line.text);
+      const lineStartParsed =
+        listMark && parsed && line.from + parsed.indent.length === listMark.from ? parsed : null;
+      const item: TreeListItem = {
+        lineNumber: line.number,
+        markerText: listMark ? doc.sliceString(listMark.from, listMark.to) : "",
+        parsed: lineStartParsed,
+      };
+      const hasUnsupportedAncestor = ancestors.some(
+        (ancestor) => ancestor.markerText === "*" || ancestor.markerText === "+",
+      );
+      if (lineStartParsed && !hasUnsupportedAncestor && !supported.has(line.number)) {
+        supported.set(line.number, { list: lineStartParsed, ancestors });
+      }
+      childAncestors = [...ancestors, item];
+    }
+
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      visit(child, childAncestors);
+    }
+  }
+
+  visit(tree.topNode, []);
+  return { supported, rawLines };
+}
+
+/** 分解済みの項目から、続き行判定用の文脈を作ります。 */
+function listContext(lineNumber: number, list: ListLine, shallowerIndent: number): ListContext {
+  return {
+    lineNumber,
+    indentLength: list.indent.length,
+    contentIndent: list.markerLength,
+    level: listIndentLevel(list.indent),
+    shallowerIndent,
+  };
+}
+
+/**
+ * 続き行の位置に合う、最も深い（最後に開いた）文脈を探します。
+ * 本文開始位置ちょうどか、そこから1段単位で深い位置が対象です。
+ * 入れ子項目の本文位置と親項目の追加段が重なる場合は、
+ * より深い入れ子項目を優先します。
+ */
+function findContinuationContext(stack: ListContext[], indentLength: number): number {
+  for (let index = stack.length - 1; index >= 0; index -= 1) {
+    const extra = indentLength - stack[index].contentIndent;
+    if (extra >= 0 && extra % LIST_INDENT_SPACES === 0) return index;
+  }
+  return -1;
+}
+
+/** 文脈と行頭スペース数から、続き行判定を作ります。 */
+function continuationInfo(context: ListContext, indentLength: number): ContinuationLineInfo {
+  const extraLevels = (indentLength - context.contentIndent) / LIST_INDENT_SPACES;
+  return {
+    parentLineNumber: context.lineNumber,
+    indentLength,
+    extraLevels,
+    level: context.level + extraLevels,
+    outdentIndentLength: context.shallowerIndent,
+  };
+}
+
+// 同じ本文に対する判定は使い回します。本文（Text）は不変で、
+// 打鍵のたびに新しい本文になるため、古い判定が残ることはありません。
+const analyzedCache = new WeakMap<Text, AnalyzedListLine[]>();
+
+/**
  * 全行について、リスト項目か続き行かを判定します。
  * 入力側と表示側で判定がずれないよう、この1か所だけが判定を持ちます。
+ *
+ * リスト項目かどうかはlezerの判定を正とします（classifyListLines参照）。
+ * 対象記法外の形（フェンス／HTMLブロック内、引用内、深すぎる字下げ、
+ * 段落直後の1以外から始まる番号、区切り線など）は、表示・検索と
+ * 同じく生テキストとして扱い、Enter継続・Tab・Backspace解除・
+ * 矢印スキップ・再ナンバリングの対象にしません。
  *
  * 続き行は、まだ閉じていないリスト項目のうち、行頭の半角スペース数が
  * 本文開始位置（インデント＋記号幅）か、そこから1段（4スペース）単位で
@@ -129,11 +271,8 @@ export interface AnalyzedListLine {
  * 行は続き行になりません。空行（続き行スペースだけの行を除く）や
  * 続き行でない字下げ行・通常行を挟んだ場合も文脈は閉じます。
  * 空の続き行の後ろの続き行は、文脈が残っているため続き行です。
- *
- * 対象記法外の形は生テキストに統一します。親のない4スペース以上の
- * 字下げ（コードブロック）と、段落直後の1以外から始まる番号リストは、
- * 表示・検索と同じくリスト項目として扱いません。引用内のリストは
- * 行頭が「>」のため、そもそもリスト行として分解されません。
+ * リスト項目の中にあるフェンス等のブロック行は続き行にはしませんが、
+ * 項目の文脈は閉じないため、ブロックの後ろの続き行は判定できます。
  *
  * 続き行のインデントはShift+Enterが入れる半角スペースだけを対象にします。
  * タブも数えると、例えば箇条書きの下でタブを2回打った行が
@@ -142,72 +281,52 @@ export interface AnalyzedListLine {
  * 空の続き行スペースの後ろにタブがある行は続き行のままで、
  * 隠れるのは続き行スペースだけです。
  */
-export function analyzeListLines(doc: Text): AnalyzedListLine[] {
-  interface ListContext {
-    lineNumber: number;
-    /** 行頭インデントの文字数です。 */
-    indentLength: number;
-    /** 本文開始位置（インデント＋記号幅）です。 */
-    contentIndent: number;
-    level: number;
-    /** この項目の続き行を1段浅くしたときの行頭スペース数です。 */
-    shallowerIndent: number;
-  }
+export function analyzeListLines(doc: Text, tree?: Tree): AnalyzedListLine[] {
+  const cached = analyzedCache.get(doc);
+  if (cached) return cached;
+
+  const { supported, rawLines } = classifyListLines(
+    doc,
+    tree ?? markdownParser.parse(doc.toString()),
+  );
   const analyzed: AnalyzedListLine[] = [];
-  const stack: ListContext[] = [];
-  // 空行を挟んでも、入れ子項目の親文脈だけは残します。
-  // 続き行の判定には使わないため、通常の文脈とは分けて持ちます。
-  let separatedStack: ListContext[] = [];
-  // 段落直後の番号リスト判定に使います。
-  let previousLineWasParagraph = false;
-
-  /** 行頭の空白を表示幅に直します（タブは次の4の倍数まで進みます）。 */
-  function indentWidth(indent: string): number {
-    let width = 0;
-    for (const char of indent) {
-      width += char === "\t" ? LIST_INDENT_SPACES - (width % LIST_INDENT_SPACES) : 1;
-    }
-    return width;
-  }
-
-  /** 段落として扱う行かどうかを返します。 */
-  function isParagraphLine(text: string): boolean {
-    const indent = /^[ \t]*/.exec(text)?.[0] ?? "";
-    if (indentWidth(indent) >= LIST_INDENT_SPACES) return false;
-    if (/^ {0,3}#{1,6}(?:[ \t]|$)/.test(text)) return false;
-    if (/^ {0,3}(?:`{3,}|~{3,})/.test(text)) return false;
-    if (/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(text)) return false;
-    return true;
-  }
-
-  /**
-   * 続き行の位置に合う、最も深い（最後に開いた）文脈を探します。
-   * 本文開始位置ちょうどか、そこから1段単位で深い位置が対象です。
-   * 入れ子項目の本文位置と親項目の追加段が重なる場合は、
-   * より深い入れ子項目を優先します。
-   */
-  function findContext(indentLength: number): number {
-    for (let index = stack.length - 1; index >= 0; index -= 1) {
-      const extra = indentLength - stack[index].contentIndent;
-      if (extra >= 0 && extra % LIST_INDENT_SPACES === 0) return index;
-    }
-    return -1;
-  }
-
-  /** 文脈と行頭スペース数から、続き行判定を作ります。 */
-  function continuationInfo(context: ListContext, indentLength: number): ContinuationLineInfo {
-    const extraLevels = (indentLength - context.contentIndent) / LIST_INDENT_SPACES;
-    return {
-      parentLineNumber: context.lineNumber,
-      indentLength,
-      extraLevels,
-      level: context.level + extraLevels,
-      outdentIndentLength: context.shallowerIndent,
-    };
-  }
+  let stack: ListContext[] = [];
 
   for (let lineNumber = 1; lineNumber <= doc.lines; lineNumber += 1) {
     const line = doc.line(lineNumber);
+
+    // フェンス・HTML・引用・表・コードブロックの中身は生テキストです。
+    // リスト項目の外にあるブロックは項目の文脈を閉じますが、
+    // 項目の中にあるブロックは文脈を閉じません。
+    const rawInsideItem = rawLines.get(lineNumber);
+    if (rawInsideItem !== undefined) {
+      if (!rawInsideItem) stack = [];
+      analyzed.push({ lineNumber, list: null, continuation: null });
+      continue;
+    }
+
+    const supportedLine = supported.get(lineNumber);
+    if (supportedLine) {
+      // 祖先項目の文脈も含めて組み直します。通常行や空行を挟んだ
+      // 入れ子でも、親項目の続き行を判定できるようにするためです。
+      stack = [];
+      for (const ancestor of supportedLine.ancestors) {
+        if (!ancestor.parsed) continue;
+        stack.push(
+          listContext(
+            ancestor.lineNumber,
+            ancestor.parsed,
+            stack[stack.length - 1]?.contentIndent ?? 0,
+          ),
+        );
+      }
+      stack.push(
+        listContext(lineNumber, supportedLine.list, stack[stack.length - 1]?.contentIndent ?? 0),
+      );
+      analyzed.push({ lineNumber, list: supportedLine.list, continuation: null });
+      continue;
+    }
+
     if (line.text.trim() === "") {
       // Shift+Enter直後の空の続き行（スペースだけの行）も続き行です。
       // 空行として扱うと、入力を始めるまで行頭スペースがそのまま
@@ -215,19 +334,15 @@ export function analyzeListLines(doc: Text): AnalyzedListLine[] {
       // 打った行も同じで、装飾を外すと左余白が消えた分とタブ幅が
       // 相殺し、カーソルがほとんど進まないように見えます。
       const indent = /^( +)[\t ]*$/.exec(line.text)?.[1] ?? "";
-      const contextIndex = indent.length === 0 ? -1 : findContext(indent.length);
+      const contextIndex = indent.length === 0 ? -1 : findContinuationContext(stack, indent.length);
       if (contextIndex === -1) {
-        if (stack.length > 0) separatedStack = [...stack];
-        stack.length = 0;
-        previousLineWasParagraph = false;
+        stack = [];
         analyzed.push({ lineNumber, list: null, continuation: null });
         continue;
       }
-      separatedStack = [];
-      previousLineWasParagraph = false;
       const context = stack[contextIndex];
       // 続き行より深い項目の文脈は終わったものとして捨てます。
-      stack.length = contextIndex + 1;
+      stack = stack.slice(0, contextIndex + 1);
       analyzed.push({
         lineNumber,
         list: null,
@@ -236,58 +351,31 @@ export function analyzeListLines(doc: Text): AnalyzedListLine[] {
       continue;
     }
 
-    const list = parseListLine(line.text);
-    if (list) {
-      const parentlessDeepIndent =
-        indentWidth(list.indent) >= LIST_INDENT_SPACES &&
-        stack.length === 0 &&
-        separatedStack.length === 0;
-      const orderedAfterParagraph =
-        list.kind === "ordered" &&
-        previousLineWasParagraph &&
-        !(list.number === 1 && list.numberLength === 1);
-      if (parentlessDeepIndent || orderedAfterParagraph) {
-        stack.length = 0;
-        separatedStack = [];
-        previousLineWasParagraph = !parentlessDeepIndent;
-        analyzed.push({ lineNumber, list: null, continuation: null });
-        continue;
-      }
-      separatedStack = [];
-      previousLineWasParagraph = false;
-      while (stack.length > 0 && stack[stack.length - 1].indentLength >= list.indent.length) {
-        stack.pop();
-      }
-      stack.push({
-        lineNumber,
-        indentLength: list.indent.length,
-        contentIndent: list.markerLength,
-        level: listIndentLevel(list.indent),
-        shallowerIndent: stack[stack.length - 1]?.contentIndent ?? 0,
-      });
-      analyzed.push({ lineNumber, list, continuation: null });
+    // リストらしく見えても対象記法として成立していない行は生テキストです。
+    // 続き行の位置に合っていても、行頭スペースを隠したりしません。
+    if (/^[ \t]*(?:[-*+]|\d+[.)])[ \t]/.test(line.text)) {
+      stack = [];
+      analyzed.push({ lineNumber, list: null, continuation: null });
       continue;
     }
 
     const indentLength = /^ +/.exec(line.text)?.[0].length ?? 0;
-    const contextIndex = indentLength === 0 ? -1 : findContext(indentLength);
+    const contextIndex = indentLength === 0 ? -1 : findContinuationContext(stack, indentLength);
     if (contextIndex === -1) {
-      stack.length = 0;
-      separatedStack = [];
-      previousLineWasParagraph = isParagraphLine(line.text);
+      stack = [];
       analyzed.push({ lineNumber, list: null, continuation: null });
       continue;
     }
-    separatedStack = [];
-    previousLineWasParagraph = false;
     const context = stack[contextIndex];
-    stack.length = contextIndex + 1;
+    stack = stack.slice(0, contextIndex + 1);
     analyzed.push({
       lineNumber,
       list: null,
       continuation: continuationInfo(context, indentLength),
     });
   }
+
+  analyzedCache.set(doc, analyzed);
   return analyzed;
 }
 
@@ -821,7 +909,8 @@ export const outdentList: Command = (view) => handleTab(view, -1);
 /**
  * 指定範囲の番号リストを振り直す変更を作ります。
  * 同じ親項目の下で同じ段に連続している項目だけを1つのリストとして扱い、
- * 開始番号は維持して後続を連番に直します。区切り文字（. か )）と
+ * 開始番号は維持して後続を連番に直します。区切り文字（. か )）が
+ * 変わると別のリストになるため、開始番号を維持して触りません。
  * 番号の桁数（先行ゼロ）は項目ごとに保ち、桁数が変わる項目では
  * 続き行のインデントも同じだけ増減して本文位置を保ちます。
  *
@@ -840,6 +929,8 @@ export function orderedListRenumberChanges(
 ): TextChange[] {
   interface GroupState {
     kind: ListLine["kind"];
+    /** 番号リストの区切り文字です。変わると別のリストになります。 */
+    delimiter?: string;
     /** 次の項目に振る番号です。 */
     nextNumber: number;
   }
@@ -875,13 +966,18 @@ export function orderedListRenumberChanges(
     const parentLineNumber = stack[stack.length - 1]?.lineNumber ?? 0;
     const key = `${parentLineNumber}:${list.indent.length}`;
     const group = groups.get(key);
-    if (!group || group.kind !== list.kind) {
+    if (!group || group.kind !== list.kind || group.delimiter !== list.delimiter) {
       // 新しいリストです。開始番号はそのまま維持します。
-      groups.set(key, { kind: list.kind, nextNumber: (list.number ?? 0) + 1 });
+      groups.set(key, {
+        kind: list.kind,
+        delimiter: list.delimiter,
+        nextNumber: (list.number ?? 0) + 1,
+      });
     } else if (list.kind === "ordered") {
       const expected = group.nextNumber;
       group.nextNumber += 1;
-      if (list.number !== expected) {
+      // 10桁以上になるとリストとして成立しなくなるため、その項目は触りません。
+      if (list.number !== expected && expected <= 999999999) {
         const line = doc.line(lineNumber);
         const numberFrom = line.from + list.indent.length;
         const numberLength = list.numberLength ?? String(list.number).length;
