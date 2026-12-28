@@ -96,116 +96,9 @@ fn timestamp_title() -> String {
 /// 対象はライブ表示する記法（見出し・リスト・チェックボックス・太字・
 /// インラインコード・リンク）だけで、成立していない記号はそのまま残します。
 fn markdown_plain_text(first_line: &str) -> String {
-    // 引用と親のない深い字下げは対象記法外のため、記号もそのまま残します。
-    let indent_len = first_line
-        .chars()
-        .take_while(|c| *c == ' ' || *c == '\t')
-        .count();
-    let indent_width = indent_width(&first_line[..indent_len]);
-    let rest = &first_line[indent_len..];
-    // 引用・深い字下げ・フェンス開始行は対象記法外のため、そのまま残します。
-    if indent_width >= 4
-        || (indent_len <= 3
-            && (rest.starts_with('>') || rest.starts_with("```") || rest.starts_with("~~~")))
-    {
-        return first_line.trim().to_owned();
-    }
-    let mut text = first_line.trim_start().to_owned();
-
-    // 見出し（#〜###### の後に空白か行末）なら記号と閉じ記号を除きます。
-    let heading_marks = text.chars().take_while(|c| *c == '#').count();
-    if (1..=6).contains(&heading_marks) {
-        let rest = &text[heading_marks..];
-        if rest.is_empty() || rest.starts_with([' ', '\t']) {
-            text = rest.trim().trim_end_matches('#').trim_end().to_owned();
-        }
-    } else if let Some(rest) = strip_list_marker(&text) {
-        text = rest.to_owned();
-    }
-
-    // 太字・コード・リンクは入れ子がありうるので、変化がなくなるまで繰り返します。
-    for _ in 0..10 {
-        let next = strip_inline_markdown(&text);
-        if next == text {
-            break;
-        }
-        text = next;
-    }
-    text.trim().to_owned()
-}
-
-/// 箇条書き・番号リスト・チェックボックスの行頭記号を除きます。
-/// リストとして成立していない場合はNoneを返します。
-fn strip_list_marker(text: &str) -> Option<&str> {
-    // 区切り線（- - - など）はリストではないため、そのまま残します。
-    if is_thematic_break(text) {
-        return None;
-    }
-    let rest = if let Some(rest) = text
-        .strip_prefix("- ")
-        .or_else(|| text.strip_prefix("* "))
-        .or_else(|| text.strip_prefix("+ "))
-    {
-        rest
-    } else {
-        // 番号リスト（1. / 1) の後に空白）です。番号は1〜9桁までです。
-        let digits = text.chars().take_while(|c| c.is_ascii_digit()).count();
-        if digits == 0 || digits > 9 {
-            return None;
-        }
-        let after_digits = &text[digits..];
-        after_digits
-            .strip_prefix(". ")
-            .or_else(|| after_digits.strip_prefix(") "))?
-    };
-
-    // チェックボックス（[ ] / [x] の後に空白）ならそれも除きます。
-    let rest = rest.trim_start();
-    for marker in ["[ ] ", "[x] ", "[X] "] {
-        if let Some(after) = rest.strip_prefix(marker) {
-            return Some(after.trim_start());
-        }
-    }
-    Some(rest.trim_start())
-}
-
-/// 太字・インラインコード・リンクの記号を1巡分だけ除きます。
-fn strip_inline_markdown(text: &str) -> String {
-    let mut result = String::with_capacity(text.len());
-    let mut rest = text;
-    while !rest.is_empty() {
-        // リンク [文字](URL) は表示文字だけを残します。
-        if let Some(after_open) = rest.strip_prefix('[')
-            && let Some(close) = after_open.find("](")
-            && let Some(end) = after_open[close + 2..].find(')')
-        {
-            result.push_str(&after_open[..close]);
-            rest = &after_open[close + 2 + end + 1..];
-            continue;
-        }
-        // 太字 **文字** は中身だけを残します。
-        if let Some(after_open) = rest.strip_prefix("**")
-            && let Some(close) = after_open.find("**")
-            && close > 0
-        {
-            result.push_str(&after_open[..close]);
-            rest = &after_open[close + 2..];
-            continue;
-        }
-        // インラインコード `文字` は中身だけを残します。
-        if let Some(after_open) = rest.strip_prefix('`')
-            && let Some(close) = after_open.find('`')
-            && close > 0
-        {
-            result.push_str(&after_open[..close]);
-            rest = &after_open[close + 1..];
-            continue;
-        }
-        let character = rest.chars().next().unwrap();
-        result.push(character);
-        rest = &rest[character.len_utf8()..];
-    }
-    result
+    // タイトルも表示テキストと同じ判定で平文にします。別実装にすると
+    // - [] やタブ区切り、画像、コード内の記号などで表示とずれるためです。
+    markdown_visible_text(first_line).trim().to_owned()
 }
 
 /// 先頭行からファイル名のタイトルを決めます。
@@ -541,8 +434,14 @@ fn markdown_visible_text(content: &str) -> String {
     let mut paragraph_open = false;
     let mut fence: Option<(char, usize)> = None;
     let mut html_block: Option<HtmlBlockEnd> = None;
+    // 引用の遅延継続（> のない続き行も引用の中身）かどうかです。
+    let mut quote_open = false;
+    // 表の中身（区切り行の後ろ）かどうかです。空行で終わります。
+    let mut table_open = false;
 
-    for line in content.lines() {
+    let lines: Vec<&str> = content.lines().collect();
+    for (index, line) in lines.iter().enumerate() {
+        let line = *line;
         let trimmed = line.trim_start();
         // コードブロックの中身は生テキストのまま表示されます。
         if let Some((fence_char, fence_len)) = fence {
@@ -572,12 +471,17 @@ fn markdown_visible_text(content: &str) -> String {
             }
             continue;
         }
-        let fence_char = trimmed.chars().next().filter(|c| *c == '`' || *c == '~');
+        let fence_indent = line.chars().take_while(|c| *c == ' ').count();
+        let fence_rest = &line[fence_indent..];
+        let fence_char = fence_rest.chars().next().filter(|c| *c == '`' || *c == '~');
         if let Some(fence_char) = fence_char {
-            let fence_len = trimmed.chars().take_while(|c| *c == fence_char).count();
-            if fence_len >= 3 && line.len() - trimmed.len() <= 3 {
+            let fence_len = fence_rest.chars().take_while(|c| *c == fence_char).count();
+            // タブ字下げはコードブロック側の扱いで、フェンスにはなりません。
+            // バッククォートのフェンスは情報文字列に ` を含められません。
+            let info = &fence_rest[fence_len..];
+            if fence_len >= 3 && fence_indent <= 3 && !(fence_char == '`' && info.contains('`')) {
                 // 項目の中のフェンスでは項目の文脈を閉じません。
-                if line.len() - trimmed.len() == 0 || parent_stack.is_empty() {
+                if fence_indent == 0 || parent_stack.is_empty() {
                     list_stack.clear();
                     parent_stack.clear();
                 }
@@ -613,28 +517,67 @@ fn markdown_visible_text(content: &str) -> String {
             after_blank = false;
             continue;
         }
-        // 表・HTMLは描画しないため生テキストのままにします。
-        if trimmed.starts_with('|') || trimmed.starts_with('<') {
+        // 表は描画しないため生テキストのままにします。見出し行の次が
+        // 区切り行のときだけ表で、単独の | で始まる行は通常の段落です。
+        // 表の本体は空行まで続きます。
+        let next_is_table_delimiter = lines
+            .get(index + 1)
+            .is_some_and(|next| is_table_delimiter(next));
+        // 見出しやリストなど別のブロックが始まれば表は終わります。
+        let interrupts_table = strip_heading_marker(line).is_some()
+            || parse_visible_list_line(line).is_some()
+            || is_thematic_break(line);
+        if table_open && !line.trim().is_empty() && !interrupts_table {
+            visible_lines.push(line.to_owned());
+            paragraph_open = false;
+            after_blank = false;
+            continue;
+        }
+        if line.contains('|') && next_is_table_delimiter {
             let indent_len = line.chars().take_while(|c| *c == ' ').count();
             if indent_len == 0 || parent_stack.is_empty() {
                 list_stack.clear();
                 parent_stack.clear();
             }
-            paragraph_open = trimmed.starts_with('|');
+            table_open = true;
+            quote_open = false;
+            paragraph_open = false;
             after_blank = false;
             visible_lines.push(line.to_owned());
             continue;
         }
+        table_open = false;
         // 引用は対象記法外のため、中のリストも含めて生テキストにします。
+        // > のない続き行（遅延継続）も引用の中身として生テキストにします。
+        // ただしリスト項目は引用を割り込んで外に出ます。
         let quote_indent = line.chars().take_while(|c| *c == ' ').count();
-        if quote_indent <= 3 && line[quote_indent..].starts_with('>') {
+        let is_quote_line = quote_indent <= 3 && line[quote_indent..].starts_with('>');
+        let interrupts_quote = strip_heading_marker(line).is_some()
+            || parse_visible_list_line(line).is_some_and(|list| {
+                list.number
+                    .is_none_or(|(number, digits)| number == 1 && digits == 1)
+            });
+        if is_quote_line || (quote_open && !line.trim().is_empty() && !interrupts_quote) {
             if quote_indent == 0 || parent_stack.is_empty() {
                 list_stack.clear();
                 parent_stack.clear();
             }
             visible_lines.push(line.to_owned());
+            quote_open = true;
             paragraph_open = true;
             after_blank = false;
+            continue;
+        }
+        quote_open = false;
+        // Setext見出しの下線と参照リンク定義は段落を閉じます。
+        // 後ろの 2. 項目 は段落の続きではなくリストになります。
+        if is_setext_underline(line) && paragraph_open || is_link_reference_definition(line) {
+            visible_lines.push(line.to_owned());
+            list_stack.clear();
+            parent_stack.clear();
+            separated_by_blank = false;
+            after_blank = false;
+            paragraph_open = false;
             continue;
         }
         // 区切り線は生テキストのままにし、リストの文脈を閉じます。
@@ -649,6 +592,8 @@ fn markdown_visible_text(content: &str) -> String {
         }
 
         if line.trim().is_empty() {
+            quote_open = false;
+            table_open = false;
             // 空の続き行（スペースだけ）も続き行として扱い、インデントを除きます。
             let indent = line.chars().take_while(|c| *c == ' ').count();
             let context_index = if indent > 0 && !separated_by_blank {
@@ -675,9 +620,35 @@ fn markdown_visible_text(content: &str) -> String {
         }
 
         if let Some(visible) = strip_heading_marker(line) {
+            // リストの続き行の見出しは、続き行インデントも隠れています。
+            let indent = line.chars().take_while(|c| *c == ' ').count();
+            let visible = if indent > 0
+                && !separated_by_blank
+                && find_continuation_context(&list_stack, indent).is_some()
+            {
+                visible[indent..].to_owned()
+            } else {
+                visible
+            };
             visible_lines.push(visible_inline_markdown(&visible));
             list_stack.clear();
             parent_stack.clear();
+            separated_by_blank = false;
+            after_blank = false;
+            paragraph_open = false;
+            continue;
+        }
+        // 項目の中で深く字下げされた見出しも、記号だけが隠れています。
+        let heading_indent = line.chars().take_while(|c| *c == ' ').count();
+        if heading_indent >= 4
+            && !parent_stack.is_empty()
+            && let Some(visible) = strip_heading_marker(&line[heading_indent..])
+        {
+            visible_lines.push(format!(
+                "{}{}",
+                &line[..heading_indent],
+                visible_inline_markdown(&visible)
+            ));
             separated_by_blank = false;
             after_blank = false;
             paragraph_open = false;
@@ -717,7 +688,9 @@ fn markdown_visible_text(content: &str) -> String {
             separated_by_blank = false;
             after_blank = false;
             paragraph_open = true;
-            visible_lines.push(visible_inline_markdown(&list.content));
+            let content =
+                strip_heading_marker(&list.content).unwrap_or_else(|| list.content.clone());
+            visible_lines.push(visible_inline_markdown(&content));
             continue;
         }
 
@@ -953,6 +926,8 @@ fn html_block_start(line: &str, paragraph_open: bool) -> Option<HtmlBlockEnd> {
 }
 
 /// 見出し記号と前後の空白を除きます。見出しでなければNoneを返します。
+/// 隠れるのは記号と、その後ろの半角スペース（タブは残ります）と、
+/// 閉じ記号の前後です。字下げは表示上も残るため、そのまま残します。
 fn strip_heading_marker(line: &str) -> Option<String> {
     let indent = line.chars().take_while(|c| *c == ' ').count();
     if indent > 3 {
@@ -967,21 +942,76 @@ fn strip_heading_marker(line: &str) -> Option<String> {
     if !after.is_empty() && !after.starts_with([' ', '\t']) {
         return None;
     }
-    // 字下げは表示上も残るため、見出し記号だけを除いて字下げは残します。
-    let mut text = format!(
-        "{}{}",
-        &line[..indent],
-        after.trim_start_matches([' ', '\t'])
-    );
+    // 記号の後ろの半角スペースだけが隠れ、タブは表示に残ります。
+    let content = after.trim_start_matches(' ');
     // 閉じ記号（空白の後ろの#の連続）も隠れています。
-    let closing = text.chars().rev().take_while(|c| *c == '#').count();
-    if closing > 0 && closing < text.len() {
-        let before = &text[..text.len() - closing];
-        if before.ends_with([' ', '\t']) {
-            text = before.trim_end_matches([' ', '\t']).to_owned();
-        }
+    // 閉じ記号の後ろの空白は表示に残ります。
+    let trailing_spaces = content.len() - content.trim_end_matches(' ').len();
+    let body = &content[..content.len() - trailing_spaces];
+    let closing = body.chars().rev().take_while(|c| *c == '#').count();
+    let body = if closing > 0
+        && (closing == body.len() || body[..body.len() - closing].ends_with([' ', '\t']))
+    {
+        body[..body.len() - closing].trim_end_matches([' ', '\t'])
+    } else {
+        body
+    };
+    Some(format!(
+        "{}{}{}",
+        &line[..indent],
+        body,
+        &content[content.len() - trailing_spaces..]
+    ))
+}
+
+/// 表の区切り行（---|--- など）かどうかを返します。
+fn is_table_delimiter(line: &str) -> bool {
+    let trimmed = line.trim();
+    if !trimmed.contains('-') {
+        return false;
     }
-    Some(text)
+    let body = trimmed
+        .strip_prefix('|')
+        .unwrap_or(trimmed)
+        .strip_suffix('|')
+        .unwrap_or(trimmed.strip_prefix('|').unwrap_or(trimmed));
+    !body.is_empty()
+        && body.split('|').all(|cell| {
+            let cell = cell.trim();
+            let cell = cell.strip_prefix(':').unwrap_or(cell);
+            let cell = cell.strip_suffix(':').unwrap_or(cell);
+            !cell.is_empty() && cell.chars().all(|c| c == '-')
+        })
+}
+
+/// Setext見出しの下線（=== や --- の行）かどうかを返します。
+fn is_setext_underline(line: &str) -> bool {
+    let indent = line.chars().take_while(|c| *c == ' ').count();
+    if indent > 3 {
+        return false;
+    }
+    let rest = line[indent..].trim_end();
+    !rest.is_empty() && (rest.chars().all(|c| c == '=') || rest.chars().all(|c| c == '-'))
+}
+
+/// 参照リンク定義（[id]: URL）の行かどうかを返します。
+fn is_link_reference_definition(line: &str) -> bool {
+    let indent = line.chars().take_while(|c| *c == ' ').count();
+    if indent > 3 {
+        return false;
+    }
+    let rest = &line[indent..];
+    let Some(after_open) = rest.strip_prefix('[') else {
+        return false;
+    };
+    let Some(close) = after_open.find("]:") else {
+        return false;
+    };
+    if close == 0 {
+        return false;
+    }
+    let destination = after_open[close + 2..].trim_start();
+    !destination.is_empty() && !destination.starts_with('[')
 }
 
 /// 行頭の空白を表示幅に直します（タブは次の4の倍数まで進みます）。
@@ -1098,24 +1128,36 @@ fn parse_visible_list_line(line: &str) -> Option<VisibleListLine> {
 }
 
 /// 太字・インラインコード・リンクの記号を除き、表示文字だけを残します。
-/// 画像・自動リンクは描画しないため生テキストのままにし、
-/// コードの中身は記号として解釈しません。
+/// 画像・自動リンク・エスケープされた記号は生テキストのままにし、
+/// コードと裸URLの中身は記号として解釈しません。
 fn visible_inline_markdown(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     let mut rest = text;
     while !rest.is_empty() {
+        let character = rest.chars().next().unwrap();
+        // エスケープされた記号は、そのまま表示され、記法として働きません。
+        if character == '\\'
+            && rest[1..]
+                .chars()
+                .next()
+                .is_some_and(|next| next.is_ascii_punctuation())
+        {
+            let escaped = rest[1..].chars().next().unwrap();
+            result.push('\\');
+            result.push(escaped);
+            rest = &rest[1 + escaped.len_utf8()..];
+            continue;
+        }
         // 画像 ![文字](URL) は生テキストのまま表示されます。
         if rest.starts_with("![")
-            && let Some(close) = rest.find("](")
-            && let Some(end) = rest[close + 2..].find(')')
+            && let Some(whole_len) = link_like_len(&rest[1..])
         {
-            let whole = &rest[..close + 2 + end + 1];
-            result.push_str(whole);
-            rest = &rest[whole.len()..];
+            result.push_str(&rest[..1 + whole_len]);
+            rest = &rest[1 + whole_len..];
             continue;
         }
         // 自動リンク <https://...> も生テキストのままです。
-        if rest.starts_with('<')
+        if character == '<'
             && let Some(end) = rest.find('>')
             && rest[1..end].contains("://")
         {
@@ -1124,25 +1166,33 @@ fn visible_inline_markdown(text: &str) -> String {
             continue;
         }
         // リンク [文字](URL) は表示文字だけを残します。
-        if let Some(after_open) = rest.strip_prefix('[')
-            && let Some(close) = after_open.find("](")
-            && let Some(end) = after_open[close + 2..].find(')')
+        // 文字の中に別のリンクがある場合は内側だけがリンクになります。
+        if character == '['
+            && let Some((text_len, whole_len)) = link_parts(rest)
         {
-            result.push_str(&visible_inline_markdown(&after_open[..close]));
-            rest = &after_open[close + 2 + end + 1..];
+            result.push_str(&visible_inline_markdown(&rest[1..1 + text_len]));
+            rest = &rest[whole_len..];
+            continue;
+        }
+        // 裸URLの中の記号は記法として解釈されません。
+        if let Some(url_len) = bare_url_len(rest) {
+            result.push_str(&rest[..url_len]);
+            rest = &rest[url_len..];
             continue;
         }
         // 太字 **文字** は中身だけを残します（__ は生テキストのまま）。
-        if let Some(after_open) = rest.strip_prefix("**")
-            && let Some(close) = after_open.find("**")
+        // 空白だけの中身は太字になりません。
+        if rest.starts_with("**")
+            && let Some(close) = rest[2..].find("**")
             && close > 0
+            && !rest[2..2 + close].trim().is_empty()
         {
-            result.push_str(&visible_inline_markdown(&after_open[..close]));
-            rest = &after_open[close + 2..];
+            result.push_str(&visible_inline_markdown(&rest[2..2 + close]));
+            rest = &rest[2 + close + 2..];
             continue;
         }
         // インラインコードは中身だけを残し、中の記号は解釈しません。
-        if rest.starts_with('`') {
+        if character == '`' {
             let ticks = rest.chars().take_while(|c| *c == '`').count();
             let fence = "`".repeat(ticks);
             if let Some(close) = rest[ticks..].find(&fence)
@@ -1152,12 +1202,126 @@ fn visible_inline_markdown(text: &str) -> String {
                 rest = &rest[ticks + close + ticks..];
                 continue;
             }
+            // 閉じのないバッククォートの連続は、そのまま表示されます。
+            result.push_str(&fence);
+            rest = &rest[ticks..];
+            continue;
         }
-        let character = rest.chars().next().unwrap();
         result.push(character);
         rest = &rest[character.len_utf8()..];
     }
     result
+}
+
+/// [文字](URL) 形式なら、文字部分の長さと全体の長さを返します。
+/// URLが空のもの、文字の中に [ があるものはリンクになりません。
+fn link_parts(text: &str) -> Option<(usize, usize)> {
+    let after_open = text.strip_prefix('[')?;
+    let mut depth = 1usize;
+    let mut text_len = None;
+    for (index, character) in after_open.char_indices() {
+        match character {
+            '\\' => {}
+            '[' => return None,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    text_len = Some(index);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let text_len = text_len?;
+    let after_text = &after_open[text_len + 1..];
+    let destination = after_text.strip_prefix('(')?;
+    let destination_len = link_destination_len(destination)?;
+    Some((text_len, 1 + text_len + 1 + 1 + destination_len))
+}
+
+/// [文字](URL) 形式全体の長さを返します（画像の判定に使います）。
+fn link_like_len(text: &str) -> Option<usize> {
+    link_parts(text).map(|(_, whole_len)| whole_len)
+}
+
+/// リンク先 (URL) の中身と閉じ括弧までの長さを返します。
+/// <URL> 形式、括弧を含むURL、題名付きを受け付けます。
+fn link_destination_len(text: &str) -> Option<usize> {
+    let trimmed = text.trim_start();
+    let leading = text.len() - trimmed.len();
+    if let Some(after_open) = trimmed.strip_prefix('<') {
+        let close = after_open.find('>')?;
+        if close == 0 {
+            return None;
+        }
+        let after_close = &after_open[close + 1..];
+        let after_title = skip_link_title(after_close)?;
+        return after_title
+            .strip_prefix(')')
+            .map(|_| text.len() - after_title.len() + 1);
+    }
+    // 括弧の釣り合いを取りながらURLの終わりを探します。
+    let mut depth = 0usize;
+    let mut end = None;
+    for (index, character) in trimmed.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' if depth == 0 => {
+                end = Some(index);
+                break;
+            }
+            ')' => depth -= 1,
+            ' ' | '\t' if depth == 0 => {
+                end = Some(index);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let end = end?;
+    if end == 0 {
+        return None;
+    }
+    let after_url = &trimmed[end..];
+    if after_url.starts_with(')') {
+        return Some(leading + end + 1);
+    }
+    let after_title = skip_link_title(after_url)?;
+    after_title
+        .strip_prefix(')')
+        .map(|_| text.len() - after_title.len() + 1)
+}
+
+/// リンク先の題名（"題" など）を読み飛ばし、残りを返します。
+fn skip_link_title(text: &str) -> Option<&str> {
+    let trimmed = text.trim_start();
+    if trimmed.starts_with(')') {
+        return Some(trimmed);
+    }
+    let quote = trimmed.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let after_open = &trimmed[quote.len_utf8()..];
+    let close = after_open.find(quote)?;
+    Some(after_open[close + quote.len_utf8()..].trim_start())
+}
+
+/// 裸URL（http://、https://、www. で始まるもの）の長さを返します。
+fn bare_url_len(text: &str) -> Option<usize> {
+    if !(text.starts_with("http://") || text.starts_with("https://") || text.starts_with("www.")) {
+        return None;
+    }
+    let end = text
+        .char_indices()
+        .find(|(_, character)| {
+            character.is_whitespace()
+                || matches!(
+                    character,
+                    '<' | '。' | '、' | '！' | '？' | '）' | '」' | '』' | '】'
+                )
+        })
+        .map(|(index, _)| index)
+        .unwrap_or(text.len());
+    Some(end)
 }
 
 /// 検索語を半角・全角スペース区切りで分け、小文字化して返します。
@@ -1732,6 +1896,17 @@ mod tests {
         assert_eq!(markdown_plain_text("1234567890. 項目"), "1234567890. 項目");
         assert_eq!(markdown_plain_text("123456789. 項目"), "項目");
         assert_eq!(markdown_plain_text("```"), "```");
+        // 表示と揃えるケースです。* / + は対象記法外、- [] とタブ区切りは
+        // チェックボックス・リストとして除き、画像とコード内はそのままです。
+        assert_eq!(markdown_plain_text("* 買い物"), "* 買い物");
+        assert_eq!(markdown_plain_text("+ 買い物"), "+ 買い物");
+        assert_eq!(markdown_plain_text("- [] 買い物"), "買い物");
+        assert_eq!(markdown_plain_text("-\t買い物"), "買い物");
+        assert_eq!(markdown_plain_text("1.\t手順"), "手順");
+        assert_eq!(markdown_plain_text("![画像](url)"), "![画像](url)");
+        assert_eq!(markdown_plain_text("`**太字**`"), "**太字**");
+        assert_eq!(markdown_plain_text("- # 見出し"), "見出し");
+        assert_eq!(markdown_plain_text("# C#"), "C#");
     }
 
     #[test]
@@ -1878,10 +2053,17 @@ mod tests {
         let fixtures: Vec<serde_json::Value> =
             serde_json::from_str(include_str!("../../fixtures/markdown-visible-text.json"))
                 .unwrap();
+        let mut mismatches = Vec::new();
         for fixture in fixtures {
             let input = fixture["input"].as_str().unwrap();
             let visible = fixture["visible"].as_str().unwrap();
-            assert_eq!(markdown_visible_text(input), visible, "input: {input:?}");
+            let actual = markdown_visible_text(input);
+            if actual != visible {
+                mismatches.push(format!(
+                    "input: {input:?} expected: {visible:?} actual: {actual:?}"
+                ));
+            }
         }
+        assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
     }
 }

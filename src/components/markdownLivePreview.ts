@@ -7,14 +7,13 @@ import {
   WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
+import { markdownInput, type LinkHoverHandler } from "./markdownInput";
 import {
   analyzeListLines,
   isOpenableUrl,
   listIndentLevel,
-  markdownInput,
   type AnalyzedListLine,
-  type LinkHoverHandler,
-} from "./markdownInput";
+} from "./markdownShared";
 import { collectMarkdownElements, markdownParser, type ListItemElement } from "./markdownElements";
 
 /**
@@ -254,37 +253,34 @@ export function buildMarkdownDecorations(state: EditorState): {
 
   /** 箇条書き・番号リスト・チェックボックスの行頭を装飾します。 */
   function decorateListItem(item: ListItemElement) {
-    const { parsed, fixedWidth, markerEnd } = item;
+    const { parsed, markerEnd } = item;
     const listMark = { from: item.listMarkFrom, to: item.listMarkTo };
-    const markerText = item.markerText;
     const line = { from: item.lineFrom, to: item.lineTo };
-    // 入力補助と同じ分解ができた行だけ、固定幅表示の対象にします。
+    // 要素は対象記法として成立した項目だけです。同行入れ子の内側などは
+    // 要素にならないため、生テキストのまま表示されます。
     // 記号の後続空白までを固定幅領域に含め、行頭インデントは
     // 表示上隠して、入れ子段数に応じた左余白に置き換えます。
-    if (fixedWidth && parsed) {
-      decorateListLine(line.from, listIndentLevel(parsed.indent), false);
-      hide(line.from, line.from + parsed.indent.length);
-    }
+    decorateListLine(line.from, listIndentLevel(parsed.indent), false);
+    hide(line.from, line.from + parsed.indent.length);
 
     if (item.isTask) {
       const { markerSlice, checked, emptyBracket } = item;
       if (checked) {
-        let textFrom = fixedWidth ? markerEnd : (item.taskMarkerTo ?? markerEnd);
+        let textFrom = markerEnd;
         while (textFrom < line.to && doc.sliceString(textFrom, textFrom + 1) === " ") {
           textFrom += 1;
         }
         mark(textFrom, line.to, "memo-md-task-done");
       }
       if (isActiveLine(item.from)) {
-        if (fixedWidth && parsed?.content === "") {
+        if (parsed.content === "") {
           // 空項目では生記号を部品にして、カーソルを本文位置に置きます。
           const widget = Decoration.replace({
             widget: new RawMarkerWidget(markerSlice.trimEnd()),
           });
           decorations.push(widget.range(listMark.from, markerEnd));
           atomic.push(widget.range(listMark.from, markerEnd));
-        } else if (fixedWidth) markMarkerSlot(listMark.from, markerEnd);
-        else markMarker(listMark.from, markerEnd);
+        } else markMarkerSlot(listMark.from, markerEnd);
       } else {
         const widget = Decoration.replace({
           widget: new CheckboxWidget(checked, item.statePosition, emptyBracket),
@@ -296,31 +292,28 @@ export function buildMarkdownDecorations(state: EditorState): {
     }
 
     if (item.ordered) {
-      if (fixedWidth && parsed?.content === "" && isActiveLine(item.from)) {
+      if (parsed.content === "" && isActiveLine(item.from)) {
         const widget = Decoration.replace({
           widget: new RawMarkerWidget(doc.sliceString(listMark.from, markerEnd).trimEnd()),
         });
         decorations.push(widget.range(listMark.from, markerEnd));
         atomic.push(widget.range(listMark.from, markerEnd));
-      } else if (fixedWidth)
-        mark(listMark.from, markerEnd, "memo-md-list-mark memo-md-marker-slot");
-      else mark(listMark.from, listMark.to, "memo-md-list-mark memo-md-marker");
-    } else if (markerText === "-" && isActiveLine(item.from)) {
+      } else mark(listMark.from, markerEnd, "memo-md-list-mark memo-md-marker-slot");
+    } else if (isActiveLine(item.from)) {
       // チェックボックスの入力途中（- [ や - [ ] など）では固定幅領域を
       // 使わず生テキストのままにします。領域に入れると記号の後ろに
       // 余白が入り、[ ] を続けて打てなくなるためです。
-      const typingTask = parsed?.kind === "bullet" && /^\[(?:[ xX]\]?|\])?$/.test(parsed.content);
-      if (fixedWidth && parsed?.content === "") {
+      const typingTask = /^\[(?:[ xX]\]?|\])?$/.test(parsed.content);
+      if (parsed.content === "") {
         // 空項目では生記号を部品にして、カーソルを本文位置に置きます。
         const widget = Decoration.replace({ widget: new RawMarkerWidget("-") });
         decorations.push(widget.range(listMark.from, markerEnd));
         atomic.push(widget.range(listMark.from, markerEnd));
-      } else if (fixedWidth && typingTask) {
+      } else if (typingTask) {
         // 記号の位置だけは通常のリスト行に合わせ、幅は自然なままにします。
         mark(listMark.from, listMark.to, "memo-md-marker memo-md-marker-typing");
-      } else if (fixedWidth) markMarkerSlot(listMark.from, markerEnd);
-      else markMarker(listMark.from, listMark.to);
-    } else if (markerText === "-") {
+      } else markMarkerSlot(listMark.from, markerEnd);
+    } else {
       const widget = Decoration.replace({ widget: new BulletWidget() });
       decorations.push(widget.range(listMark.from, markerEnd));
       atomic.push(widget.range(listMark.from, markerEnd));

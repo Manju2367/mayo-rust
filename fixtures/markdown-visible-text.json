@@ -298,5 +298,265 @@
   {
     "input": "- a\n- - -\n    - b",
     "visible": "a\n- - -\n    - b"
+  },
+  {
+    "input": "<div>\n**太字**\n</div>",
+    "visible": "<div>\n**太字**\n</div>"
+  },
+  {
+    "input": "<span>**太字**</span>",
+    "visible": "<span>太字</span>"
+  },
+  {
+    "input": "| **太字**",
+    "visible": "| 太字"
+  },
+  {
+    "input": "a | b\n---|---\n**太字** | c",
+    "visible": "a | b\n---|---\n**太字** | c"
+  },
+  {
+    "input": "> 引用\n続き **太字**",
+    "visible": "> 引用\n続き **太字**"
+  },
+  {
+    "input": "文章\n    **太字**",
+    "visible": "文章\n    太字"
+  },
+  {
+    "input": "- 親\n      **太字**",
+    "visible": "親\n太字"
+  },
+  {
+    "input": "- # 見出し",
+    "visible": "見出し"
+  },
+  {
+    "input": "- 親\n  # 見出し",
+    "visible": "親\n見出し"
+  },
+  {
+    "input": "- 親\n  | a |\n  |---|\n  | **太字** |",
+    "visible": "親\n  | a |\n  |---|\n  | **太字** |"
+  },
+  {
+    "input": "- 親\n  > 引用 **太字**",
+    "visible": "親\n  > 引用 **太字**"
+  },
+  {
+    "input": "- 親\n  <div>\n  **太字**\n  </div>",
+    "visible": "親\n  <div>\n  **太字**\n  </div>"
+  },
+  {
+    "input": "見出し\n===\n2. 項目",
+    "visible": "見出し\n===\n項目"
+  },
+  {
+    "input": "[id]: https://example.com\n2. 項目",
+    "visible": "[id]: https://example.com\n項目"
+  },
+  {
+    "input": "<div>\n</div>\n2. 項目",
+    "visible": "<div>\n</div>\n2. 項目"
+  },
+  {
+    "input": "#\t見出し",
+    "visible": "\t見出し"
+  },
+  {
+    "input": "# 見出し # ",
+    "visible": "見出し "
+  },
+  {
+    "input": "# ##",
+    "visible": ""
+  },
+  {
+    "input": "## #",
+    "visible": ""
+  },
+  {
+    "input": "\\[文字](url)",
+    "visible": "\\[文字](url)"
+  },
+  {
+    "input": "\\**太字**",
+    "visible": "\\**太字**"
+  },
+  {
+    "input": "[外 [内](https://a.example)](https://b.example)",
+    "visible": "[外 内](https://b.example)"
+  },
+  {
+    "input": "** **",
+    "visible": "** **"
+  },
+  {
+    "input": "[文字]()",
+    "visible": "[文字]()"
+  },
+  {
+    "input": "https://example.com/**太字**",
+    "visible": "https://example.com/**太字**"
+  },
+  {
+    "input": "[文字](https://example.com/(a))",
+    "visible": "文字"
+  },
+  {
+    "input": "\t```\n- 項目\n\t```",
+    "visible": "\t```\n項目\n\t```"
+  },
+  {
+    "input": "```a`b\n- 項目",
+    "visible": "```a`b\n項目"
+  },
+  {
+    "input": "- - 項目",
+    "visible": "- 項目"
+  },
+  {
+    "input": "- - [ ] 項目",
+    "visible": "- [ ] 項目"
+  },
+  {
+    "input": "- - - あ",
+    "visible": "- - あ"
+  },
+  {
+    "input": "- - あ",
+    "visible": "- あ"
+  },
+  {
+    "input": "<div>text **太字**",
+    "visible": "<div>text **太字**"
+  },
+  {
+    "input": "<span>text</span> **太字**",
+    "visible": "<span>text</span> 太字"
+  },
+  {
+    "input": "a | b\n---|---\n**太字** | c\n\n**後**",
+    "visible": "a | b\n---|---\n**太字** | c\n\n後"
+  },
+  {
+    "input": "a | b\n---|---\n通常行 **太字**",
+    "visible": "a | b\n---|---\n通常行 **太字**"
+  },
+  {
+    "input": "| a |\n|---|\n| **太字** |\n通常 **太字**",
+    "visible": "| a |\n|---|\n| **太字** |\n通常 **太字**"
+  },
+  {
+    "input": "a | b\n-- | --\n**太字** | c",
+    "visible": "a | b\n-- | --\n**太字** | c"
+  },
+  {
+    "input": "> 引用\n- 項目",
+    "visible": "> 引用\n項目"
+  },
+  {
+    "input": "> 引用\n# 見出し",
+    "visible": "> 引用\n見出し"
+  },
+  {
+    "input": "> 引用\n続き\n\n**太字**",
+    "visible": "> 引用\n続き\n\n太字"
+  },
+  {
+    "input": "- 親\n    # 見出し",
+    "visible": "親\n    見出し"
+  },
+  {
+    "input": "- ## 見出し ##",
+    "visible": "見出し"
+  },
+  {
+    "input": "# \t見出し",
+    "visible": "\t見出し"
+  },
+  {
+    "input": "# 見出し#",
+    "visible": "見出し#"
+  },
+  {
+    "input": "# # 見出し",
+    "visible": "# 見出し"
+  },
+  {
+    "input": "\\a **太字**",
+    "visible": "\\a 太字"
+  },
+  {
+    "input": "\\\\**太字**",
+    "visible": "\\\\太字"
+  },
+  {
+    "input": "[文字](https://example.com \"題\")",
+    "visible": "文字"
+  },
+  {
+    "input": "[文字](<https://example.com> \"題\")",
+    "visible": "文字"
+  },
+  {
+    "input": "https://example.com。**太字**",
+    "visible": "https://example.com。太字"
+  },
+  {
+    "input": "www.example.com/**太字**",
+    "visible": "www.example.com/**太字**"
+  },
+  {
+    "input": "~~~a`b\n- 項目\n~~~",
+    "visible": "~~~a`b\n- 項目\n~~~"
+  },
+  {
+    "input": "**  **",
+    "visible": "**  **"
+  },
+  {
+    "input": "[**太字**](https://example.com)",
+    "visible": "太字"
+  },
+  {
+    "input": "- 親\n  a | b\n  ---|---\n  **太字** | c",
+    "visible": "親\n  a | b\n  ---|---\n  **太字** | c"
+  },
+  {
+    "input": "見出し\n---\n2. 項目",
+    "visible": "見出し\n---\n項目"
+  },
+  {
+    "input": "<pre>\n**太字**\n</pre>\n2. 項目",
+    "visible": "<pre>\n**太字**\n</pre>\n項目"
+  },
+  {
+    "input": "<div>\n\n2. 項目",
+    "visible": "<div>\n\n項目"
+  },
+  {
+    "input": "![画像](url) **太字**",
+    "visible": "![画像](url) 太字"
+  },
+  {
+    "input": "![画像](url) [文字](https://example.org)",
+    "visible": "![画像](url) 文字"
+  },
+  {
+    "input": "<https://example.com> **太字**",
+    "visible": "<https://example.com> 太字"
+  },
+  {
+    "input": "* 親\n    - 子",
+    "visible": "* 親\n    - 子"
+  },
+  {
+    "input": "```\ncode\n```\n# 見出し",
+    "visible": "```\ncode\n```\n見出し"
+  },
+  {
+    "input": "| a |\n|---|\n# 見出し",
+    "visible": "| a |\n|---|\n見出し"
   }
 ]

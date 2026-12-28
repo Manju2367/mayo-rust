@@ -1,15 +1,16 @@
 import { Text } from "@codemirror/state";
-import type { Tree } from "@lezer/common";
-import { analyzeListLines, markdownParser, parseListLine, type ListLine } from "./markdownInput";
+import type { SyntaxNode, Tree } from "@lezer/common";
+import { analyzeListLines, markdownParser, parseListLine, type ListLine } from "./markdownShared";
 
 export { markdownParser };
 
 /**
- * ライブ表示・メモ内検索で共有するMarkdown要素の抽出です。
- * 「どの記号が隠れるか」の判定をここに一本化し、表示側は装飾に、
- * 検索側は隠れ範囲に変換します。一覧検索（Rust側）とは共有できないため、
- * fixtures/markdown-visible-text.json の共通フィクスチャで
- * 表示テキストが一致することを契約テストで担保します。
+ * ライブ表示・メモ内検索・リンクのクリック／ホバー判定で共有する
+ * Markdown要素の抽出です。「どの記号が隠れるか」「どこがリンクか」の
+ * 判定をここに一本化し、表示側は装飾に、検索側は隠れ範囲に、
+ * クリック判定は要素の範囲とURLに変換します。一覧検索（Rust側）とは
+ * 共有できないため、fixtures/markdown-visible-text.json の共通
+ * フィクスチャで表示テキストが一致することを契約テストで担保します。
  */
 
 /** 描画しない記法のサブツリーです。中身も生テキストのまま扱います。 */
@@ -21,6 +22,8 @@ const skippedNodes = new Set([
   "Image",
   "HTMLBlock",
   "Autolink",
+  // 参照リンク定義 [id]: https://example.com のURL部分も生テキストです。
+  "LinkReference",
 ]);
 
 /** 本文中の範囲（UTF-16単位の開始・終了位置）です。 */
@@ -55,11 +58,16 @@ export interface LinkElement extends ElementBase {
   kind: "link";
   textFrom: number;
   textTo: number;
+  /** 開くURLです。[文字](<https://…>) の山括弧は外してあります。 */
   url: string | null;
 }
 
 export interface BareUrlElement extends ElementBase {
   kind: "bareUrl";
+  /**
+   * 開くURLです。www.example.com のような裸URLは https:// を補います。
+   * 表示テキストそのものは from〜to の範囲です。
+   */
   url: string;
 }
 
@@ -70,10 +78,8 @@ export interface ListItemElement extends ElementBase {
   listMarkFrom: number;
   listMarkTo: number;
   markerText: string;
-  /** 入力補助と同じ分解です。分解できない行はnullです。 */
-  parsed: ListLine | null;
-  /** 固定幅表示の対象かどうかです。 */
-  fixedWidth: boolean;
+  /** 入力補助と同じ分解です。対象記法として成立した項目だけを返します。 */
+  parsed: ListLine;
   /** 記号と後続空白までの終わり位置です。 */
   markerEnd: number;
   ordered: boolean;
@@ -85,12 +91,18 @@ export interface ListItemElement extends ElementBase {
   statePosition: number;
   /** 記号部分の生テキストです（チェックボックスの表示判定に使います）。 */
   markerSlice: string;
-  /** lezerがTaskとして解釈した場合のTaskMarkerの終わり位置です。 */
-  taskMarkerTo: number | null;
 }
 
 export type MarkdownElement =
   HeadingElement | InlineElement | LinkElement | BareUrlElement | ListItemElement;
+
+/** 祖先ノードをたどり、条件に合うものがあるかどうかを返します。 */
+function hasAncestor(node: SyntaxNode, predicate: (ancestor: SyntaxNode) => boolean): boolean {
+  for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
+    if (predicate(ancestor)) return true;
+  }
+  return false;
+}
 
 /**
  * lezerツリーから、ライブ表示の対象要素を出現順に抽出します。
@@ -99,9 +111,12 @@ export type MarkdownElement =
 export function collectMarkdownElements(tree: Tree, doc: Text): MarkdownElement[] {
   const elements: MarkdownElement[] = [];
   const cursor = tree.cursor();
-  do {
+  for (;;) {
     const node = cursor.node;
     if (skippedNodes.has(node.name)) {
+      // サブツリーには降りず、後続ノードへ進みます。着地したノード自体も
+      // 次の繰り返しで処理します（continueで飛ばすと、画像の後ろの太字や
+      // リンクのような後続要素を取りこぼします）。
       if (!cursor.next(false)) break;
       continue;
     }
@@ -160,56 +175,78 @@ export function collectMarkdownElements(tree: Tree, doc: Text): MarkdownElement[
       if (marks.length >= 2 && urlNode) {
         const textFrom = marks[0].to;
         const textTo = marks[1].from;
+        const rawUrl = doc.sliceString(urlNode.from, urlNode.to);
         elements.push({
           kind: "link",
           from: node.from,
           to: node.to,
           textFrom,
           textTo,
-          url: doc.sliceString(urlNode.from, urlNode.to),
+          // [文字](<https://example.com>) の山括弧はURLの一部ではありません。
+          url: rawUrl.startsWith("<") && rawUrl.endsWith(">") ? rawUrl.slice(1, -1) : rawUrl,
           markerRanges: [
             { from: node.from, to: textFrom },
             { from: textTo, to: node.to },
           ],
         });
       }
-    } else if (node.name === "URL" && node.parent?.name !== "Link") {
+    } else if (node.name === "URL" && !hasAncestor(node, (ancestor) => ancestor.name === "Link")) {
       // 裸URLです。文末の句読点などはリンクに含めません。
+      // リンクの表示テキスト内にあるURLは、そのリンクの一部として扱います。
       let end = node.to;
       while (end > node.from && "。、！？）」』】,.!?;:".includes(doc.sliceString(end - 1, end))) {
         end -= 1;
       }
+      const text = doc.sliceString(node.from, end);
       elements.push({
         kind: "bareUrl",
         from: node.from,
         to: end,
-        url: doc.sliceString(node.from, end),
+        // www. で始まる裸URLはスキームがないため、開くときに https:// を補います。
+        url: text.startsWith("www.") ? `https://${text}` : text,
         markerRanges: [],
       });
     } else if (node.name === "ListItem") {
       const element = listItemElement(node, doc);
       if (element) elements.push(element);
     }
-  } while (cursor.next());
+
+    if (!cursor.next()) break;
+  }
   return elements;
 }
 
-function listItemElement(
-  node: ReturnType<Tree["cursor"]>["node"],
-  doc: Text,
-): ListItemElement | null {
+/**
+ * 対象記法として成立したリスト項目だけを要素にします。
+ * 同行入れ子（- - 項目）の内側や、対象外の「*」「+」の配下の項目は
+ * 生テキストのままにし、表示と検索の表示テキストを一致させます。
+ * 外側の項目は従来通り固定幅表示の対象です。
+ */
+function listItemElement(node: SyntaxNode, doc: Text): ListItemElement | null {
   const listMark = node.getChild("ListMark");
   if (!listMark) return null;
-  const task = node.getChild("Task");
-  const taskMarker = task?.getChild("TaskMarker");
   const line = doc.lineAt(listMark.from);
   const parsed = parseListLine(line.text);
-  // 入力補助と同じ分解ができた行だけ、固定幅表示の対象になります。
-  const fixedWidth = parsed !== null && line.from + parsed.indent.length === listMark.from;
-  const markerEnd = fixedWidth ? line.from + parsed.markerLength : listMark.to;
-  // - [] はlezerがTaskとして解釈しないため、入力補助の分解でも判定します。
-  const isTask = Boolean((task && taskMarker) || parsed?.kind === "task");
-  const markerSlice = doc.sliceString(listMark.from, taskMarker?.to ?? markerEnd);
+  // 入力補助と同じ分解ができ、記号が行頭（インデントの直後）にある行だけが対象です。
+  // 同行入れ子の内側は記号が行頭にないため、ここで外れます。
+  if (!parsed || line.from + parsed.indent.length !== listMark.from) return null;
+  // 「*」「+」の箇条書きは対象記法外のため、その配下の項目も対象にしません
+  // （入力補助の判定とも揃えます）。
+  const hasUnsupportedAncestor = hasAncestor(node, (ancestor) => {
+    if (ancestor.name !== "ListItem") return false;
+    const ancestorMark = ancestor.getChild("ListMark");
+    if (!ancestorMark) return false;
+    const markerText = doc.sliceString(ancestorMark.from, ancestorMark.to);
+    return markerText === "*" || markerText === "+";
+  });
+  if (hasUnsupportedAncestor) return null;
+
+  const taskMarker = node.getChild("Task")?.getChild("TaskMarker");
+  const markerEnd = line.from + parsed.markerLength;
+  // チェックボックスは - [ ] / - [] 形式だけです。1. [ ] のような
+  // 番号リスト内の [ ] は本文として生テキストのままにします。
+  const isTask = parsed.kind === "task";
+  const markerSlice = doc.sliceString(listMark.from, markerEnd);
   const emptyBracket = markerSlice.includes("[]");
   return {
     kind: "listItem",
@@ -221,20 +258,17 @@ function listItemElement(
     listMarkTo: listMark.to,
     markerText: doc.sliceString(listMark.from, listMark.to),
     parsed,
-    fixedWidth,
     markerEnd,
-    ordered: node.parent?.name === "OrderedList",
+    ordered: parsed.kind === "ordered",
     isTask,
-    checked: /\[x\]/i.test(markerSlice),
+    checked: isTask && /\[x\]/i.test(markerSlice),
     emptyBracket,
     statePosition: emptyBracket
       ? listMark.from + markerSlice.indexOf("]")
       : (taskMarker?.from ?? listMark.from + 2) + 1,
     markerSlice,
     // リスト記号は種類によらず構造として扱い、検索対象から外します。
-    // 固定幅表示の対象でない行は生テキストのままなので隠しません。
-    taskMarkerTo: taskMarker?.to ?? null,
-    markerRanges: fixedWidth ? [{ from: line.from, to: markerEnd }] : [],
+    markerRanges: [{ from: line.from, to: markerEnd }],
   };
 }
 

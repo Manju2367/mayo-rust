@@ -758,4 +758,47 @@ describe("findLinkUrlAt（Ctrl+クリックの対象）", () => {
   it("リンクでない場所ではnullを返す", () => {
     expect(urlAt("ただの本文です", 3)).toBeNull();
   });
+
+  it("山括弧で囲んだURLとwwwで始まる裸URLを開ける", () => {
+    expect(urlAt("[文字](<https://example.com>)", 2)).toBe("https://example.com");
+    const doc = "見て www.example.com/path。";
+    expect(urlAt(doc, doc.indexOf("www") + 2)).toBe("https://www.example.com/path");
+  });
+
+  it("表示されない記法の中のリンクは開けない", () => {
+    const docs = [
+      "> [文字](https://example.com)",
+      "| a |\n|---|\n| [文字](https://example.com) |",
+      "![画像](https://example.com/i.png)",
+      "<https://example.com>",
+      "[id]: https://example.com",
+      "[文字][id]\n\n[id]: https://example.com",
+    ];
+    for (const doc of docs) {
+      expect(urlAt(doc, doc.indexOf("https://") + 2)).toBeNull();
+    }
+    // 引用内リンクの表示テキスト部分も対象外です。
+    const quoted = "> [文字](https://example.com)";
+    expect(urlAt(quoted, quoted.indexOf("文字") + 1)).toBeNull();
+  });
+
+  it("画像や自動リンクの後ろにあるリンクも開ける", () => {
+    const afterImage = "![画像](https://example.com/i.png) [文字](https://example.org)";
+    expect(urlAt(afterImage, afterImage.indexOf("文字") + 1)).toBe("https://example.org");
+    const afterAutolink = "<https://example.com> [文字](https://example.org)";
+    expect(urlAt(afterAutolink, afterAutolink.indexOf("文字") + 1)).toBe("https://example.org");
+  });
+
+  it("リンクの表示テキスト内の裸URLは外側のリンクを開く", () => {
+    const doc = "[**https://example.com**](https://example.org)";
+    expect(urlAt(doc, doc.indexOf("example.com"))).toBe("https://example.org");
+  });
+
+  it("裸URLの終端ちょうどは開け、文末の句読点の先は開けない", () => {
+    const doc = "https://example.com。";
+    expect(urlAt(doc, "https://example.com".length)).toBe("https://example.com");
+    expect(urlAt(doc, doc.length)).toBeNull();
+    const link = "[文字](https://example.com)次";
+    expect(urlAt(link, link.indexOf("次"))).toBeNull();
+  });
 });

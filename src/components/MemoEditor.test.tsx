@@ -290,4 +290,36 @@ describe("MemoEditor", () => {
     });
     expect(onHoverLinkUrl).toHaveBeenLastCalledWith(null);
   });
+
+  it("山括弧URLとwww裸URLはホバー・クリックでき、参照リンク定義はリンクにならない", () => {
+    const onHoverLinkUrl = vi.fn();
+    const { container } = render(
+      <MemoEditor
+        value={
+          "本文です\n[公式](<https://example.com>) と www.example.org\n\n[id]: https://example.net"
+        }
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[]}
+        activeSearchMatchIndex={0}
+        markdown={true}
+        onHoverLinkUrl={onHoverLinkUrl}
+      />,
+    );
+    const links = container.querySelectorAll(".memo-md-link");
+    expect(links.length).toBe(2);
+    expect(links[0].getAttribute("data-link-url")).toBe("https://example.com");
+    expect(links[1].getAttribute("data-link-url")).toBe("https://www.example.org");
+
+    act(() => {
+      links[1].dispatchEvent(new MouseEvent("mousemove", { bubbles: true, ctrlKey: true }));
+    });
+    expect(onHoverLinkUrl).toHaveBeenLastCalledWith("https://www.example.org");
+    act(() => {
+      links[1].dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, cancelable: true, ctrlKey: true }),
+      );
+    });
+    expect(openUrl).toHaveBeenCalledWith("https://www.example.org");
+  });
 });
