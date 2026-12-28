@@ -9,6 +9,7 @@ interface CollectedDecoration {
   to: number;
   className: string | undefined;
   style: string | undefined;
+  linkUrl: string | undefined;
   hasWidget: boolean;
 }
 
@@ -29,6 +30,9 @@ function decorationsAt(doc: string, cursor: number) {
       to: iterator.to,
       className: iterator.value.spec.class as string | undefined,
       style: (iterator.value.spec.attributes as { style?: string } | undefined)?.style,
+      linkUrl: (iterator.value.spec.attributes as Record<string, string> | undefined)?.[
+        "data-link-url"
+      ],
       hasWidget: iterator.value.spec.widget !== undefined,
     });
     iterator.next();
@@ -354,6 +358,76 @@ describe("markdownLivePreviewの装飾", () => {
       const { judged, decorated } = continuationLines(doc);
       expect(judged).toEqual(expected);
       expect(decorated).toEqual(expected);
+    }
+  });
+
+  it("同行入れ子リストは外側だけ装飾し、内側は生テキストのままにする", () => {
+    const widgetText = (doc: string, cursor: number = doc.length) =>
+      decorationsAt(doc, cursor)
+        .collected.filter((d) => d.hasWidget)
+        .map((d) => doc.slice(d.from, d.to));
+    // 外側の丸だけが部品になり、内側の記号はそのまま見えます。
+    expect(widgetText("- - 項目\n本文")).toEqual(["- "]);
+    expect(widgetText("- - [ ] 項目\n本文")).toEqual(["- "]);
+    expect(widgetText("- - - あ\n本文")).toEqual(["- "]);
+    // 内側のチェック済みでも、本文に打ち消しは付きません。
+    const done = decorationsAt("- - [x] 済み\n本文", "- - [x] 済み\n本文".length).collected;
+    expect(done.some((d) => d.className === "memo-md-task-done")).toBe(false);
+    // カーソル行でも固定幅の記号領域は外側だけです。
+    const active = decorationsAt("- - 項目", 5).collected;
+    const slots = active.filter((d) => d.className?.includes("memo-md-marker-slot"));
+    expect(slots.map((d) => "- - 項目".slice(d.from, d.to))).toEqual(["- "]);
+    // 入力途中の同行入れ子でも、内側に部品は付きません。
+    expect(widgetText("- - [", 5)).toEqual([]);
+    expect(widgetText("- - [ ]", 7)).toEqual([]);
+  });
+
+  it("対象外の箇条書きの配下と番号リスト内の[ ]は装飾しない", () => {
+    for (const doc of ["* [ ] 項目\n本文", "* 親\n    - 子\n本文", "1. [ ] 項目\n本文"]) {
+      const { collected } = decorationsAt(doc, doc.length);
+      expect(collected.some((d) => d.hasWidget)).toBe(false);
+    }
+    // 番号リストは番号だけが固定幅領域に入り、[ ] は本文として見えます。
+    const doc = "1. [ ] 項目\n本文";
+    const marker = decorationsAt(doc, doc.length).collected.find((d) =>
+      d.className?.includes("memo-md-list-mark"),
+    );
+    expect(marker && doc.slice(marker.from, marker.to)).toBe("1. ");
+  });
+
+  it("山括弧URLとwww裸URLは開けるURLをdata属性に持つ", () => {
+    const doc = "[文字](<https://example.com>) と www.example.org/path。\n本文";
+    const links = decorationsAt(doc, doc.length).collected.filter(
+      (d) => d.className === "memo-md-link",
+    );
+    expect(links.map((d) => doc.slice(d.from, d.to))).toEqual(["文字", "www.example.org/path"]);
+    expect(links.map((d) => d.linkUrl)).toEqual([
+      "https://example.com",
+      "https://www.example.org/path",
+    ]);
+  });
+
+  it("引用内・表内・画像・自動リンク・参照リンク定義にはリンク装飾が付かない", () => {
+    const docs = [
+      "> [文字](https://example.com)\n本文",
+      "| a |\n|---|\n| [文字](https://example.com) |\n\n本文",
+      "![画像](https://example.com/i.png)\n本文",
+      "<https://example.com>\n本文",
+      "[id]: https://example.com\n\n本文",
+    ];
+    for (const doc of docs) {
+      const { collected } = decorationsAt(doc, doc.length);
+      expect(collected.some((d) => d.className === "memo-md-link")).toBe(false);
+    }
+  });
+
+  it("画像の後ろの太字や、引用・フェンスの後ろの見出しも装飾される", () => {
+    const bold = "![画像](https://example.com/i.png) **太字**\n本文";
+    expect(hiddenRanges(bold, bold.length)).toEqual(["**", "**"]);
+    for (const doc of ["> 引用\n# 見出し\n本文", "```\ncode\n```\n# 見出し\n本文"]) {
+      const { collected } = decorationsAt(doc, doc.length);
+      expect(collected.some((d) => d.className?.includes("memo-md-h1"))).toBe(true);
+      expect(hiddenRanges(doc, doc.length)).toContain("# ");
     }
   });
 
