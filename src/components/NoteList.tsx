@@ -116,6 +116,8 @@ function NoteList({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<NoteSearchResult[] | null>(null);
   const [searchError, setSearchError] = useState("");
+  // 削除後に現在の検索語で検索し直すためのリビジョンです。
+  const [searchRevision, setSearchRevision] = useState(0);
   // 古い検索の結果で新しい検索を上書きしないための世代番号です。
   const searchGenerationRef = useRef(0);
   const panelRef = useRef<HTMLElement>(null);
@@ -172,7 +174,7 @@ function NoteList({
         });
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [isSearching, searchQuery]);
+  }, [isSearching, searchQuery, searchRevision]);
 
   useEffect(() => {
     panelRef.current?.focus();
@@ -372,6 +374,10 @@ function NoteList({
     setDeleteError("");
     try {
       await deleteNote(note.filename);
+      // 実行中の検索が削除前の結果を返しても復活しないよう、世代を進めて破棄し、
+      // 現在の検索語で検索し直します。削除に失敗した場合は進めません。
+      searchGenerationRef.current += 1;
+      setSearchRevision((revision) => revision + 1);
       const remaining = sortedData.filter((item) => item.filename !== note.filename);
       setNotes((currentNotes) => currentNotes.filter((item) => item.filename !== note.filename));
       setSearchResults((currentResults) =>
