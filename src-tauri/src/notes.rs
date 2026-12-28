@@ -1109,8 +1109,14 @@ mod tests {
     use super::*;
 
     fn test_directory(name: &str) -> PathBuf {
-        let directory =
-            std::env::temp_dir().join(format!("mayo-notes-test-{}-{name}", std::process::id()));
+        // 同じ名前のテストが並列実行されても衝突しないよう、呼び出しごとに
+        // 連番を付けて一意なディレクトリにします。
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let sequence = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let directory = std::env::temp_dir().join(format!(
+            "mayo-notes-test-{}-{name}-{sequence}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&directory);
         fs::create_dir_all(&directory).unwrap();
         directory
@@ -1228,6 +1234,7 @@ mod tests {
         assert_eq!(results[0].filename, "買い物.txt");
         // タイトルに一致する語があるため、スニペットは付きません。
         assert!(results[0].snippet.is_none());
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -1283,6 +1290,7 @@ mod tests {
             .map(|segment| segment.text.as_str())
             .collect();
         assert_eq!(highlighted, vec!["牛乳"]);
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -1301,6 +1309,7 @@ mod tests {
             text,
             format!("…{}牛乳{}…", "あ".repeat(15), "い".repeat(15))
         );
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -1525,6 +1534,7 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        fs::remove_dir_all(directory).unwrap();
     }
     #[test]
     fn markdown_visible_text_matches_shared_fixtures() {

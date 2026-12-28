@@ -136,8 +136,14 @@ mod tests {
     use std::path::PathBuf;
 
     fn test_directory(name: &str) -> PathBuf {
-        let directory =
-            std::env::temp_dir().join(format!("mayo-settings-test-{}-{name}", std::process::id()));
+        // 同じ名前のテストが並列実行されても衝突しないよう、呼び出しごとに
+        // 連番を付けて一意なディレクトリにします。
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let sequence = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let directory = std::env::temp_dir().join(format!(
+            "mayo-settings-test-{}-{name}-{sequence}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&directory);
         fs::create_dir_all(&directory).unwrap();
         directory
