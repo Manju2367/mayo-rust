@@ -17,14 +17,19 @@ export function useMemoFontScale() {
   const [fontScale, setFontScale] = useState(MEMO_FONT_SCALE_DEFAULT);
   const fontScaleRef = useRef(fontScale);
   fontScaleRef.current = fontScale;
+  // 起動直後の変更を、後から解決した読み込み結果で上書きしません。
+  const touchedRef = useRef(false);
 
   useEffect(() => {
     void loadMemoFontScale()
-      .then((scale) => setFontScale(clampMemoFontScale(scale)))
+      .then((scale) => {
+        if (!touchedRef.current) setFontScale(clampMemoFontScale(scale));
+      })
       .catch((error: unknown) => console.error("文字倍率を読み込めませんでした。", error));
   }, []);
 
   function changeFontScale(next: number, shouldSave = true) {
+    touchedRef.current = true;
     const clamped = clampMemoFontScale(next);
     if (clamped === fontScaleRef.current) return;
     setFontScale(clamped);
@@ -40,6 +45,7 @@ export function useMemoFontScale() {
   }
 
   function commitFontScale(next: number) {
+    touchedRef.current = true;
     const clamped = clampMemoFontScale(next);
     setFontScale(clamped);
     void saveMemoFontScale(clamped).catch((error: unknown) =>

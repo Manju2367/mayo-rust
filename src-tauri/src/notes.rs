@@ -69,13 +69,33 @@ fn validate_extension(extension: &str) -> Result<&str, String> {
     }
 }
 
+/// Windowsの予約語ステム（CON等）かどうかを返します。
+fn is_reserved_stem(stem: &str) -> bool {
+    let lower = stem.to_ascii_lowercase();
+    matches!(lower.as_str(), "con" | "nul" | "prn" | "aux")
+        || (lower.len() == 4
+            && (lower.starts_with("com") || lower.starts_with("lpt"))
+            && lower.as_bytes()[3].is_ascii_digit()
+            && lower.as_bytes()[3] != b'0')
+}
+
 /// メモ保存先の外へ出ないファイル名か検証します。
+/// フロントからは一覧にある名前しか来ませんが、コマンド境界として
+/// Windowsで使えない文字（: は代替データストリーム記法になります）や
+/// 空ステム・予約語も弾きます。
 fn validate_filename(filename: &str) -> Result<(), String> {
+    let stem = filename
+        .rsplit_once('.')
+        .map(|(stem, _)| stem)
+        .unwrap_or_default();
     if filename.is_empty()
         || filename == "."
         || filename == ".."
-        || filename.contains(['/', '\\'])
+        || filename.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        || filename.chars().any(|character| character.is_control())
         || !is_note_filename(filename)
+        || stem.trim().is_empty()
+        || is_reserved_stem(stem)
     {
         return Err("メモのファイル名が不正です。".to_owned());
     }
@@ -128,13 +148,7 @@ fn title_from_first_line(first_line: &str) -> String {
         return timestamp_title();
     }
 
-    let reserved_name = title.to_ascii_lowercase();
-    let is_reserved = matches!(reserved_name.as_str(), "con" | "nul" | "prn" | "aux")
-        || (reserved_name.len() == 4
-            && (reserved_name.starts_with("com") || reserved_name.starts_with("lpt"))
-            && reserved_name.as_bytes()[3].is_ascii_digit()
-            && reserved_name.as_bytes()[3] != b'0');
-    if is_reserved {
+    if is_reserved_stem(&title) {
         title.push('_');
     }
 
@@ -297,8 +311,18 @@ fn save_note_in_directory(
     let next_path = directory.join(&filename);
     let current_path = directory.join(current_filename);
     if current_filename != filename {
-        fs::rename(&current_path, &next_path)
-            .map_err(|error| format!("メモの名前を変更できませんでした: {error}"))?;
+        match fs::rename(&current_path, &next_path) {
+            Ok(()) => {}
+            // 編集中にファイルが外部で削除・リネームされていた場合は、
+            // 本文の行き場をなくさないよう新規保存として扱います。
+            // 同名ファイルが既にあればナンバリングで避けます。
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                return save_new_note(directory, &title, note, extension);
+            }
+            Err(error) => {
+                return Err(format!("メモの名前を変更できませんでした: {error}"));
+            }
+        }
         if let Err(error) = write_note_atomically(directory, &filename, note) {
             // 書き込みに失敗しても元の内容は残っているので、名前だけ戻します。
             let _ = fs::rename(&next_path, &current_path);
@@ -1880,8 +1904,47 @@ mod tests {
         assert!(validate_filename("メモ.txt").is_ok());
         assert!(validate_filename("メモ.csv").is_err());
         assert!(validate_filename("../メモ.md").is_err());
+        // Windowsで使えない文字・空ステム・予約語は弾きます。
+        assert!(validate_filename("メモ:stream.txt").is_err());
+        assert!(validate_filename("メモ\u{0007}.txt").is_err());
+        assert!(validate_filename(".txt").is_err());
+        assert!(validate_filename(" .txt").is_err());
+        assert!(validate_filename("CON.txt").is_err());
+        assert!(validate_filename("com1.md").is_err());
+        assert!(validate_filename("console.txt").is_ok());
         assert!(validate_extension("md").is_ok());
         assert!(validate_extension("exe").is_err());
+    }
+
+    #[test]
+    fn save_note_falls_back_to_new_when_current_file_is_gone() {
+        // 編集中に外部で削除された状態から、タイトル変更を伴う保存をします。
+        let directory = test_directory("save-missing-current");
+        let filename =
+            save_note_in_directory(&directory, "新しい題\n本文", Some("旅行.txt"), "txt")
+                .unwrap();
+        assert_eq!(filename, "新しい題.txt");
+        assert_eq!(
+            fs::read_to_string(directory.join(&filename)).unwrap(),
+            "新しい題\n本文"
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn save_note_fallback_numbers_when_title_is_taken() {
+        // 外部削除後に同名ファイルがある場合は上書きせず番号を付けます。
+        let directory = test_directory("save-missing-taken");
+        fs::write(directory.join("新しい題.txt"), "既存").unwrap();
+        let filename =
+            save_note_in_directory(&directory, "新しい題\n本文", Some("旅行.txt"), "txt")
+                .unwrap();
+        assert_eq!(filename, "新しい題 (1).txt");
+        assert_eq!(
+            fs::read_to_string(directory.join("新しい題.txt")).unwrap(),
+            "既存"
+        );
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

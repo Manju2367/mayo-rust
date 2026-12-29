@@ -12,8 +12,10 @@ type AppUpdate = ReturnType<typeof useAppUpdate>;
 interface WindowLifecycleOptions {
   editor: RefObject<MemoEditorHandle | null>;
   currentPage: "memo" | "list";
-  /** 検索欄が開いている間は、ページ切替でエディタへフォーカスを奪いません。 */
+  /** 検索欄が開いている間は、表示時にエディタでなく検索欄へフォーカスします。 */
   isSearchOpen: boolean;
+  /** 検索欄へフォーカスできたら true を返します。 */
+  focusSearchInput: () => boolean;
   isDirty: boolean;
   hasPendingAction: boolean;
   saveMemo: () => Promise<boolean>;
@@ -31,6 +33,7 @@ export function useWindowLifecycle({
   editor,
   currentPage,
   isSearchOpen,
+  focusSearchInput,
   isDirty,
   hasPendingAction,
   saveMemo,
@@ -47,6 +50,11 @@ export function useWindowLifecycle({
   const isListDialogOpenRef = useRef(false);
   const allowQuitRef = useRef(false);
   const trayQuitRef = useRef(false);
+  const isSearchOpenRef = useRef(isSearchOpen);
+  const focusSearchInputRef = useRef(focusSearchInput);
+  focusSearchInputRef.current = focusSearchInput;
+  // 「保存して終了」の実行中は、破棄・キャンセルを並行して走らせません。
+  const isSaveAndQuitRef = useRef(false);
 
   const onListDialogOpenChange = useCallback((isOpen: boolean) => {
     isListDialogOpenRef.current = isOpen;
@@ -55,25 +63,35 @@ export function useWindowLifecycle({
   useEffect(() => {
     isDirtyRef.current = isDirty;
     currentPageRef.current = currentPage;
+    isSearchOpenRef.current = isSearchOpen;
     isQuitDialogOpenRef.current = isQuitDialogOpen;
     isDialogOpenRef.current = isQuitDialogOpen || hasPendingAction;
-  }, [currentPage, isDirty, isQuitDialogOpen, hasPendingAction]);
+  }, [currentPage, isSearchOpen, isDirty, isQuitDialogOpen, hasPendingAction]);
 
-  // ページ切替直後は切替先がまだ描画されていないことがあるため、
-  // 描画後のフレームでフォーカスします（同期的に呼ぶと届きません）。
-  useEffect(() => {
-    if (isQuitDialogOpen) return;
-    const frame = requestAnimationFrame(() => {
-      if (currentPage === "memo") {
-        // 一覧検索引き継ぎで検索欄へフォーカスする経路を壊さないよう、
-        // 検索欄が開いている間はエディタへ移しません。
-        if (!isSearchOpen) editor.current?.focus();
+  /**
+   * 現在のページへフォーカスします。ページ切替・ウィンドウ表示の
+   * どちらの経路でも同じ判定を使い、メモ画面で検索欄が開いていれば
+   * エディタでなく検索欄を優先します。ダイアログ表示中は奪いません。
+   * 切替先がまだ描画されていないことがあるため、描画後のフレームで
+   * 当てます（同期的に呼ぶと届きません）。
+   */
+  const focusCurrentPage = useCallback(() => {
+    return requestAnimationFrame(() => {
+      if (isDialogOpenRef.current) return;
+      if (currentPageRef.current === "memo") {
+        if (isSearchOpenRef.current && focusSearchInputRef.current()) return;
+        editor.current?.focus();
       } else {
         document.getElementById("note-list-panel")?.focus();
       }
     });
+  }, [editor]);
+
+  useEffect(() => {
+    if (isQuitDialogOpen || hasPendingAction) return;
+    const frame = focusCurrentPage();
     return () => cancelAnimationFrame(frame);
-  }, [currentPage, isQuitDialogOpen, isSearchOpen, editor]);
+  }, [currentPage, isQuitDialogOpen, hasPendingAction, isSearchOpen, focusCurrentPage]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -85,22 +103,7 @@ export function useWindowLifecycle({
     let unlistenTrayQuit: (() => void) | undefined;
     let unlistenWindowShown: (() => void) | undefined;
 
-    function focusCurrentPage() {
-      requestAnimationFrame(() => {
-        if (isQuitDialogOpenRef.current) return;
-        if (currentPageRef.current === "memo") {
-          editor.current?.focus();
-        } else {
-          document.getElementById("note-list-panel")?.focus();
-        }
-      });
-    }
-
-    function focusShownWindow() {
-      focusCurrentPage();
-    }
-
-    void listen("window-shown", focusShownWindow).then((stopListening) => {
+    void listen("window-shown", () => focusCurrentPage()).then((stopListening) => {
       if (disposed) stopListening();
       else unlistenWindowShown = stopListening;
     });
@@ -159,20 +162,28 @@ export function useWindowLifecycle({
       unlistenTrayQuit?.();
       unlistenWindowShown?.();
     };
-  }, [editor]);
+  }, [editor, focusCurrentPage]);
 
   /** 未保存のメモを保存してからアプリを閉じます。 */
   async function saveAndQuit() {
-    setQuitError("");
-    if (!(await saveMemo())) {
-      setQuitError("保存失敗");
-      return;
+    if (isSaveAndQuitRef.current) return;
+    isSaveAndQuitRef.current = true;
+    try {
+      setQuitError("");
+      if (!(await saveMemo())) {
+        setQuitError("保存失敗");
+        return;
+      }
+      await closeApp();
+    } finally {
+      isSaveAndQuitRef.current = false;
     }
-    await closeApp();
   }
 
   /** 未保存内容を破棄してアプリを閉じます。 */
   async function discardAndQuit() {
+    // 保存待ちの間に破棄が並行して終了経路へ入らないようにします。
+    if (isSaveAndQuitRef.current) return;
     setQuitError("");
     await closeApp();
   }
@@ -201,6 +212,7 @@ export function useWindowLifecycle({
   }
 
   function cancelQuit() {
+    if (isSaveAndQuitRef.current) return;
     cancelPendingInstall();
     trayQuitRef.current = false;
     setIsQuitDialogOpen(false);

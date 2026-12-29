@@ -128,6 +128,7 @@ function App() {
     editor: editorRef,
     currentPage,
     isSearchOpen: search.isSearchOpen,
+    focusSearchInput: search.focusSearchInput,
     isDirty,
     hasPendingAction: pendingAction !== null,
     saveMemo,
