@@ -93,6 +93,13 @@ export class CheckboxWidget extends WidgetType {
               },
       });
     });
+    checkbox.addEventListener("click", (event) => {
+      // mousedownで本文と表示を切り替え済みです。clickの標準動作まで
+      // 通すと、使い回されたDOMのチェックがもう一度切り替わり、
+      // 表示状態とテキストが1回分ずれてしまいます。
+      event.preventDefault();
+      event.stopPropagation();
+    });
     return slot;
   }
 

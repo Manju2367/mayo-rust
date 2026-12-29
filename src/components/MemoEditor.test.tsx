@@ -222,6 +222,58 @@ describe("MemoEditor", () => {
     expect(onChange).toHaveBeenLastCalledWith("# 見出し\n- [x] 未完\n本文");
   });
 
+  it("チェックボックスのクリック完了後も表示状態とテキストが一致する", () => {
+    const ref = createRef<MemoEditorHandle>();
+    const { container } = render(
+      <MemoEditor
+        ref={ref}
+        value={"本文\n- [ ] 未完\n- [x] 完了\n- [] 空括弧"}
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[]}
+        activeSearchMatchIndex={0}
+        markdown={true}
+      />,
+    );
+
+    // 上の行に文字が増えて位置がずれた後でも、正しい項目を切り替えます。
+    act(() => {
+      ref.current?.replaceRange(0, 0, "追加の行\n");
+    });
+
+    const clickCheckbox = (index: number) => {
+      const checkbox = container.querySelectorAll<HTMLInputElement>(".memo-md-checkbox")[index];
+      act(() => {
+        // 実機のクリックは mousedown → mouseup → click の順で届き、
+        // click の標準動作でもチェック状態が切り替わります。
+        checkbox.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        checkbox.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+        checkbox.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      });
+      return container.querySelectorAll<HTMLInputElement>(".memo-md-checkbox")[index];
+    };
+
+    // 未チェック → チェック済み: チェックマークと打ち消しが両方付きます。
+    expect(clickCheckbox(0)?.checked).toBe(true);
+    expect(ref.current?.getValue()).toContain("- [x] 未完");
+    expect(container.querySelectorAll(".memo-md-task-done")).toHaveLength(2);
+
+    // チェック済み → 未チェック: 両方外れます。
+    expect(clickCheckbox(0)?.checked).toBe(false);
+    expect(ref.current?.getValue()).toContain("- [ ] 未完");
+    expect(container.querySelectorAll(".memo-md-task-done")).toHaveLength(1);
+
+    // 初期状態がチェック済みの項目も同じです。
+    expect(clickCheckbox(1)?.checked).toBe(false);
+    expect(ref.current?.getValue()).toContain("- [ ] 完了");
+    expect(container.querySelectorAll(".memo-md-task-done")).toHaveLength(0);
+
+    // - [] 形式もクリック完了後に一致します。
+    expect(clickCheckbox(2)?.checked).toBe(true);
+    expect(ref.current?.getValue()).toContain("- [x] 空括弧");
+    expect(container.querySelectorAll(".memo-md-task-done")).toHaveLength(1);
+  });
+
   it("検索ハイライトがインラインコードやリンクの装飾を分割しない", () => {
     const { container } = render(
       <MemoEditor
