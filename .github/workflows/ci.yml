@@ -31,6 +31,12 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Check generated theme is up to date
+        run: |
+          npm run theme:build
+          git diff --exit-code -- src/themes
+          test -z "$(git status --porcelain -- src/themes)"
+
       - name: Check formatting (Prettier)
         run: npm run format:check
 
