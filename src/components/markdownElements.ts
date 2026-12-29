@@ -104,11 +104,30 @@ function hasAncestor(node: SyntaxNode, predicate: (ancestor: SyntaxNode) => bool
   return false;
 }
 
+// 同じツリー・本文に対する抽出結果は使い回します。カーソル移動のたびに
+// 装飾を作り直しても、ツリー走査は繰り返しません。パースが進むと
+// ツリー自体が新しいものになるため、古い結果が残ることはありません。
+// 返り値は共有されるので、呼び出し側で書き換えないでください。
+const elementsCache = new WeakMap<Tree, WeakMap<Text, MarkdownElement[]>>();
+
 /**
  * lezerツリーから、ライブ表示の対象要素を出現順に抽出します。
  * 対象記法外（引用・コードブロック・表など）のサブツリーには降りません。
  */
 export function collectMarkdownElements(tree: Tree, doc: Text): MarkdownElement[] {
+  const cached = elementsCache.get(tree)?.get(doc);
+  if (cached) return cached;
+  const elements = collectMarkdownElementsUncached(tree, doc);
+  let byDoc = elementsCache.get(tree);
+  if (!byDoc) {
+    byDoc = new WeakMap();
+    elementsCache.set(tree, byDoc);
+  }
+  byDoc.set(doc, elements);
+  return elements;
+}
+
+function collectMarkdownElementsUncached(tree: Tree, doc: Text): MarkdownElement[] {
   const elements: MarkdownElement[] = [];
   const cursor = tree.cursor();
   for (;;) {
@@ -213,7 +232,7 @@ export function collectMarkdownElements(tree: Tree, doc: Text): MarkdownElement[
 
     if (!cursor.next()) break;
   }
-  return elements;
+  return Object.freeze(elements) as MarkdownElement[];
 }
 
 /**
