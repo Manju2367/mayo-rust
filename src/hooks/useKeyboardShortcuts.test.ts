@@ -1,18 +1,21 @@
 // @vitest-environment jsdom
 import { cleanup, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 
 function setup(
   currentPage: "memo" | "list",
   onSearchKeyDown: (event: KeyboardEvent) => boolean = () => false,
+  focusMemoSurface: () => void = () => {},
+  isDialogOpen = false,
 ) {
   return renderHook(() =>
     useKeyboardShortcuts({
       currentPage,
-      isDialogOpenRef: { current: false },
+      isDialogOpenRef: { current: isDialogOpen },
       isListDialogOpenRef: { current: false },
       onSearchKeyDown,
+      focusMemoSurface,
       actions: {
         save: () => {},
         saveAsNew: () => {},
@@ -46,40 +49,62 @@ afterEach(() => {
 });
 
 describe("メモ画面のTabキー", () => {
-  it("エディタ外ではTabでフォーカスが移らないよう止める", () => {
-    setup("memo");
+  it("エディタ外ではTabを止めてエディタ／検索欄へ戻す", () => {
+    const focusMemoSurface = vi.fn();
+    setup("memo", () => false, focusMemoSurface);
     const sliderThumb = document.createElement("div");
     sliderThumb.setAttribute("role", "slider");
     document.body.append(sliderThumb);
     expect(pressTab(sliderThumb).defaultPrevented).toBe(true);
     expect(pressTab(sliderThumb, true).defaultPrevented).toBe(true);
     expect(pressTab(document.body).defaultPrevented).toBe(true);
+    expect(focusMemoSurface).toHaveBeenCalledTimes(3);
   });
 
   it("エディタ内では止めず、タブ文字・インデントに任せる", () => {
-    setup("memo");
+    const focusMemoSurface = vi.fn();
+    setup("memo", () => false, focusMemoSurface);
     const content = document.createElement("div");
     content.className = "cm-content";
     const line = document.createElement("span");
     content.append(line);
     document.body.append(content);
     expect(pressTab(line).defaultPrevented).toBe(false);
+    expect(pressTab(line, true).defaultPrevented).toBe(false);
+    expect(focusMemoSurface).not.toHaveBeenCalled();
   });
 
   it("検索バーが処理したTabはそのまま通す", () => {
-    setup("memo", (event) => {
-      event.preventDefault();
-      return true;
-    });
+    const focusMemoSurface = vi.fn();
+    setup(
+      "memo",
+      (event) => {
+        event.preventDefault();
+        return true;
+      },
+      focusMemoSurface,
+    );
     const input = document.createElement("input");
     document.body.append(input);
     expect(pressTab(input).defaultPrevented).toBe(true);
+    expect(focusMemoSurface).not.toHaveBeenCalled();
   });
 
-  it("リスト画面のTabは止めない（並び替えヘッダーの循環に任せる）", () => {
-    setup("list");
+  it("ダイアログ表示中はTabを奪わない（トラップに任せる）", () => {
+    const focusMemoSurface = vi.fn();
+    setup("memo", () => false, focusMemoSurface, true);
     const button = document.createElement("button");
     document.body.append(button);
     expect(pressTab(button).defaultPrevented).toBe(false);
+    expect(focusMemoSurface).not.toHaveBeenCalled();
+  });
+
+  it("リスト画面のTabは止めない（並び替えヘッダーの循環に任せる）", () => {
+    const focusMemoSurface = vi.fn();
+    setup("list", () => false, focusMemoSurface);
+    const button = document.createElement("button");
+    document.body.append(button);
+    expect(pressTab(button).defaultPrevented).toBe(false);
+    expect(focusMemoSurface).not.toHaveBeenCalled();
   });
 });

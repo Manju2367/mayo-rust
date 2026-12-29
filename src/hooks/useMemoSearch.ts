@@ -93,6 +93,13 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
     requestAnimationFrame(() => editor.current?.focus());
   }
 
+  /** 検索バー表示中なら検索欄へフォーカスします。移せたら true を返します。 */
+  function focusSearchInput(): boolean {
+    if (!isSearchOpenRef.current || !searchInput.current) return false;
+    searchInput.current.focus();
+    return true;
+  }
+
   /** フォーカスを動かさずに検索バーを閉じます（一覧画面へ移るとき用）。 */
   function hideSearch() {
     setIsSearchOpen(false);
@@ -218,6 +225,7 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
     openSearch,
     openSearchWithQuery,
     closeSearch,
+    focusSearchInput,
     hideSearch,
     changeSearchQuery,
     setReplaceText,

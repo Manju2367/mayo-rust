@@ -141,6 +141,9 @@ function App() {
     isDialogOpenRef,
     isListDialogOpenRef,
     onSearchKeyDown: search.handleSearchKeyDown,
+    focusMemoSurface: () => {
+      if (!search.focusSearchInput()) editorRef.current?.focus();
+    },
     actions: {
       save: () => void saveMemo(),
       saveAsNew: () => void saveMemoAsNew(),

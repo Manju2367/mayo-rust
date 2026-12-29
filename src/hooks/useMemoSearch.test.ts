@@ -97,4 +97,17 @@ describe("useMemoSearchのTabキー", () => {
     input.remove();
     button.remove();
   });
+
+  it("検索表示中だけ検索欄へフォーカスを戻せる", () => {
+    const { result } = setup("牛乳を買う");
+    const input = document.createElement("input");
+    document.body.append(input);
+    result.current.refs.searchInput.current = input;
+    expect(result.current.focusSearchInput()).toBe(false);
+    expect(document.activeElement).not.toBe(input);
+    act(() => result.current.openSearch());
+    expect(result.current.focusSearchInput()).toBe(true);
+    expect(document.activeElement).toBe(input);
+    input.remove();
+  });
 });
