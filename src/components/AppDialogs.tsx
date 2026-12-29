@@ -56,7 +56,8 @@ function AppDialogs({
       <Dialog
         isOpen={isQuitDialogOpen}
         onOpenChange={(isOpen) => {
-          if (!isOpen) onCancelQuit();
+          // 保存中はEsc等でも閉じず、保存の完了を待ちます。
+          if (!isOpen && !isSaving) onCancelQuit();
         }}
         purpose="info"
       >
@@ -71,8 +72,18 @@ function AppDialogs({
               isLoading={isSaving}
               onClick={onSaveAndQuit}
             />
-            <Button label="保存しない" variant="destructive" onClick={onDiscardAndQuit} />
-            <Button label="キャンセル" variant="secondary" onClick={onCancelQuit} />
+            <Button
+              label="保存しない"
+              variant="destructive"
+              isDisabled={isSaving}
+              onClick={onDiscardAndQuit}
+            />
+            <Button
+              label="キャンセル"
+              variant="secondary"
+              isDisabled={isSaving}
+              onClick={onCancelQuit}
+            />
           </HStack>
         </VStack>
       </Dialog>
