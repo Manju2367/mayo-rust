@@ -11,6 +11,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 import NoteListLoading from "./NoteListLoading";
 import { getErrorMessage } from "../errors";
+import { nextWrappedIndex } from "../wrappedIndex";
 import {
   deleteNote,
   listNotes,
@@ -229,12 +230,7 @@ function NoteList({
       if (event.key !== "Tab") return;
       const activeIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
       const direction = event.shiftKey ? -1 : 1;
-      const nextIndex =
-        activeIndex < 0
-          ? direction === 1
-            ? 0
-            : buttons.length - 1
-          : (activeIndex + direction + buttons.length) % buttons.length;
+      const nextIndex = nextWrappedIndex(activeIndex, direction, buttons.length);
       event.preventDefault();
       buttons[nextIndex].focus();
     }
@@ -463,12 +459,7 @@ function NoteList({
       if (sortedData.length === 0) return;
       event.preventDefault();
       const direction = event.key === "ArrowDown" ? 1 : -1;
-      const nextIndex =
-        selectedIndex < 0
-          ? direction === 1
-            ? 0
-            : sortedData.length - 1
-          : (selectedIndex + direction + sortedData.length) % sortedData.length;
+      const nextIndex = nextWrappedIndex(selectedIndex, direction, sortedData.length);
       focusNote(sortedData[nextIndex].filename);
       return;
     }
@@ -520,12 +511,7 @@ function NoteList({
         event.preventDefault();
         const currentIndex = headers.indexOf(document.activeElement as HTMLElement);
         const direction = event.shiftKey ? -1 : 1;
-        const nextIndex =
-          currentIndex < 0
-            ? direction === 1
-              ? 0
-              : headers.length - 1
-            : (currentIndex + direction + headers.length) % headers.length;
+        const nextIndex = nextWrappedIndex(currentIndex, direction, headers.length);
         headers[nextIndex].focus();
       }}
       onKeyDown={handleListKeydown}
