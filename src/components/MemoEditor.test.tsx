@@ -3,7 +3,7 @@ import { createRef } from "react";
 import { act, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { EditorState } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import MemoEditor, { type MemoEditorHandle } from "./MemoEditor";
 import { findLinkUrlAtEvent } from "./markdownInput";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -102,6 +102,61 @@ describe("MemoEditor", () => {
       />,
     );
     expect(container.querySelector(".memo-search-highlight-active")?.textContent).toBe("牛乳");
+  });
+
+  it("一致なしが続く間は値が変わってもハイライトのdispatchをしない", () => {
+    const dispatch = vi.spyOn(EditorView.prototype, "dispatch");
+    try {
+      const { container, rerender } = render(
+        <MemoEditor
+          value="前のメモ"
+          onChange={() => {}}
+          placeholder="メモ"
+          searchMatches={[]}
+          activeSearchMatchIndex={0}
+          markdown={false}
+        />,
+      );
+      dispatch.mockClear();
+      // 打鍵やメモ切替で値だけ変わっても、空の装飾を当て直しません。
+      rerender(
+        <MemoEditor
+          value="次のメモ"
+          onChange={() => {}}
+          placeholder="メモ"
+          searchMatches={[]}
+          activeSearchMatchIndex={0}
+          markdown={false}
+        />,
+      );
+      expect(dispatch).not.toHaveBeenCalled();
+
+      // 一致が現れたら付け、消えたら一度だけdispatchして消します。
+      rerender(
+        <MemoEditor
+          value="牛乳を買う"
+          onChange={() => {}}
+          placeholder="メモ"
+          searchMatches={[{ start: 0, end: 2 }]}
+          activeSearchMatchIndex={0}
+          markdown={false}
+        />,
+      );
+      expect(container.querySelector(".memo-search-highlight-active")?.textContent).toBe("牛乳");
+      rerender(
+        <MemoEditor
+          value="牛乳を買う"
+          onChange={() => {}}
+          placeholder="メモ"
+          searchMatches={[]}
+          activeSearchMatchIndex={0}
+          markdown={false}
+        />,
+      );
+      expect(container.querySelector(".memo-search-highlight")).toBeNull();
+    } finally {
+      dispatch.mockRestore();
+    }
   });
 
   it("Ctrl+Shift+Zでredoできる", () => {

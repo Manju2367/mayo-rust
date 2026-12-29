@@ -2,7 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import NoteList from "./NoteList";
+import NoteList, { filenameHighlightRanges } from "./NoteList";
 import { deleteNote, listNotes, searchNotes, type NoteSearchResult } from "../api";
 
 // jsdomにはダイアログ表示のAPIがないため、開閉だけを行う代用品を置きます。
@@ -112,5 +112,29 @@ describe("NoteListの検索と削除", () => {
     expect(searchNotes).toHaveBeenCalledTimes(1);
     expect(screen.getByText("a.txt")).toBeTruthy();
     expect(screen.getByText("b.txt")).toBeTruthy();
+  });
+});
+
+describe("filenameHighlightRanges", () => {
+  it("小文字化で長さが変わる文字があっても位置がずれない", () => {
+    // İ は小文字化すると2文字になるため、単純な位置の流用では
+    // 後ろの x ではなく . と t がハイライトされてしまいます。
+    expect(filenameHighlightRanges("İx.txt", "x")).toEqual([
+      [1, 2],
+      [4, 5],
+    ]);
+    expect(filenameHighlightRanges("İx.txt", "İ")).toEqual([[0, 1]]);
+  });
+
+  it("小文字化で増えた文字の一部だけには一致しない", () => {
+    expect(filenameHighlightRanges("İ.txt", "i")).toEqual([]);
+    expect(filenameHighlightRanges("aİb.txt", "ai")).toEqual([]);
+    // 境界に揃わない一致の後ろにある通常の一致は拾います。
+    expect(filenameHighlightRanges("İi.txt", "i")).toEqual([[1, 2]]);
+  });
+
+  it("通常の大文字小文字を区別しない一致は従来通り", () => {
+    expect(filenameHighlightRanges("Hello.txt", "hello")).toEqual([[0, 5]]);
+    expect(filenameHighlightRanges("ΟΣ.txt", "ΟΣ")).toEqual([[0, 2]]);
   });
 });

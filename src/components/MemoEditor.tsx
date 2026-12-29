@@ -109,6 +109,9 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
   // 自分が最後に親へ通知した値です。親から同じ値が戻ってきたときは
   // 本文全体を文字列化して比較する処理を省略できます。
   const lastNotifiedValueRef = useRef(value);
+  // 直前に当てた検索ハイライトが空だったかどうかです。
+  // 一致なしが続く間は打鍵ごとにdispatchしないために使います。
+  const lastHighlightWasEmptyRef = useRef(false);
   const placeholderCompartmentRef = useRef(new Compartment());
   const placeholderRef = useRef(placeholderText);
   placeholderRef.current = placeholderText;
@@ -192,6 +195,11 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
+    // 一致なしが続く間は、空の装飾セットを当て直すだけのdispatchを省きます。
+    // メモ切替で状態が作り直されても装飾は空のままなので、取りこぼしはありません。
+    // 一致ありからなしへ変わったときは、消すために一度だけdispatchします。
+    if (searchMatches.length === 0 && lastHighlightWasEmptyRef.current) return;
+    lastHighlightWasEmptyRef.current = searchMatches.length === 0;
     const active = searchMatches[activeSearchMatchIndex];
     view.dispatch({
       effects: [

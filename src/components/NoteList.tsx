@@ -47,22 +47,58 @@ interface NoteListProps {
 
 type SortKey = "filename" | "updatedAt";
 
-/** ファイル名の中で検索語に一致した部分をハイライトして返します。 */
-function renderFilenameHighlights(filename: string, query: string) {
+/**
+ * ファイル名の中で検索語に一致した部分の範囲（元の文字列の位置）を返します。
+ * İ のように小文字化で長さが変わる文字でも位置がずれないよう、
+ * 小文字化後の位置から元の位置への対応表を作ります。
+ * 小文字化で増えた文字の一部だけに一致する場合は採用しません
+ * （一覧検索の判定と揃えるためです）。
+ */
+export function filenameHighlightRanges(filename: string, query: string): [number, number][] {
   const terms = query.split(/\s+/u).filter((term) => term !== "");
-  if (terms.length === 0) return filename;
-  const lowerFilename = filename.toLowerCase();
+  if (terms.length === 0) return [];
+  let lowerFilename = "";
+  // 小文字化後の各位置に対応する、元の文字列での開始・終了位置です。
+  // 境界に揃わない位置は -1 にして、一致として採用しない目印にします。
+  const originalStarts: number[] = [];
+  const originalEnds: number[] = [];
+  let originalIndex = 0;
+  for (const character of filename) {
+    const lowered = character.toLowerCase();
+    for (let offset = 0; offset < lowered.length; offset += 1) {
+      originalStarts.push(offset === 0 ? originalIndex : -1);
+      originalEnds.push(offset === lowered.length - 1 ? originalIndex + character.length : -1);
+    }
+    lowerFilename += lowered;
+    originalIndex += character.length;
+  }
   const ranges: [number, number][] = [];
   for (const term of terms) {
-    const lowerTerm = term.toLowerCase();
+    // 検索語も1文字ずつ小文字化し、一覧検索（Rust側）の判定と揃えます。
+    // 文字列全体の小文字化だと、末尾の Σ が ς になるなど文脈で変わります。
+    const lowerTerm = [...term].map((character) => character.toLowerCase()).join("");
     let from = 0;
     for (;;) {
       const start = lowerFilename.indexOf(lowerTerm, from);
       if (start < 0) break;
-      ranges.push([start, start + lowerTerm.length]);
-      from = start + lowerTerm.length;
+      const end = start + lowerTerm.length;
+      const originalStart = originalStarts[start];
+      const originalEnd = originalEnds[end - 1];
+      if (originalStart >= 0 && originalEnd >= 0) {
+        ranges.push([originalStart, originalEnd]);
+        from = end;
+      } else {
+        // 境界に揃わない一致は飛ばし、次の位置から探し直します。
+        from = start + 1;
+      }
     }
   }
+  return ranges;
+}
+
+/** ファイル名の中で検索語に一致した部分をハイライトして返します。 */
+function renderFilenameHighlights(filename: string, query: string) {
+  const ranges = filenameHighlightRanges(filename, query);
   if (ranges.length === 0) return filename;
   ranges.sort((left, right) => left[0] - right[0]);
   const merged: [number, number][] = [];
