@@ -1372,17 +1372,31 @@ impl LoweredText {
         }
         // from の文字から始まる小文字化後の位置を求めます。
         let start_char = self.char_origins.partition_point(|origin| *origin < from);
-        let start_byte = self.byte_offsets[start_char];
-        let found_byte = start_byte + self.text[start_byte..].find(term)?;
-        let found_char = self
-            .byte_offsets
-            .partition_point(|offset| *offset < found_byte);
-        let end_char = self
-            .byte_offsets
-            .partition_point(|offset| *offset < found_byte + term.len());
-        let start = self.char_origins[found_char];
-        let end = self.char_origins[end_char - 1] + 1;
-        Some((start, end))
+        let mut search_byte = self.byte_offsets[start_char];
+        loop {
+            let found_byte = search_byte + self.text[search_byte..].find(term)?;
+            let found_char = self
+                .byte_offsets
+                .partition_point(|offset| *offset < found_byte);
+            let end_char = self
+                .byte_offsets
+                .partition_point(|offset| *offset < found_byte + term.len());
+            // İ のように小文字化で複数文字になる文字は、その一部だけに
+            // 一致しても採用しません。メモ内検索（正規表現の iu）では
+            // İ は i に一致しないため、一覧検索だけ当たるずれを防ぎます。
+            // 一致の開始・終了が元の文字の小文字化境界に揃う場合だけ採用します。
+            let starts_at_boundary = found_char == 0
+                || self.char_origins[found_char - 1] != self.char_origins[found_char];
+            let ends_at_boundary = end_char == self.char_origins.len()
+                || self.char_origins[end_char] != self.char_origins[end_char - 1];
+            if starts_at_boundary && ends_at_boundary {
+                let start = self.char_origins[found_char];
+                let end = self.char_origins[end_char - 1] + 1;
+                return Some((start, end));
+            }
+            // 境界に揃わない一致は飛ばし、次の文字から探し直します。
+            search_byte = self.byte_offsets[found_char + 1];
+        }
     }
 
     fn contains(&self, term: &str) -> bool {
@@ -2044,6 +2058,36 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        fs::remove_dir_all(directory).unwrap();
+    }
+    #[test]
+    fn search_does_not_match_part_of_a_lowercase_expansion() {
+        // İ（U+0130）は小文字化すると i＋結合ドットになります。
+        // その一部だけの検索語では当たらず、İ 自体では当たります。
+        // メモ内検索（正規表現の iu）と同じ扱いに揃えるための確認です。
+        let directory = test_directory("search-lowercase-expansion");
+        fs::write(directory.join("memo.txt"), "aİb").unwrap();
+
+        for query in ["i", "\u{307}", "ai", "ib"] {
+            assert!(
+                search_notes_in_directory(&directory, query)
+                    .unwrap()
+                    .is_empty(),
+                "query {query:?} should not match"
+            );
+        }
+        let results = search_notes_in_directory(&directory, "İ").unwrap();
+        assert_eq!(results.len(), 1);
+        let snippet = results[0].snippet.as_ref().unwrap();
+        let highlighted: Vec<&str> = snippet
+            .iter()
+            .filter(|segment| segment.is_match)
+            .map(|segment| segment.text.as_str())
+            .collect();
+        assert_eq!(highlighted, vec!["İ"]);
+        // 境界に揃わない一致の後ろにある通常の一致は拾います。
+        fs::write(directory.join("memo.txt"), "İ i").unwrap();
+        assert_eq!(search_notes_in_directory(&directory, "i").unwrap().len(), 1);
         fs::remove_dir_all(directory).unwrap();
     }
     #[test]
