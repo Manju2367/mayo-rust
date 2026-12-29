@@ -345,17 +345,21 @@ fn scan_note_entries(directory: &Path) -> Result<Vec<NoteEntry>, String> {
     Ok(notes)
 }
 
-#[tauri::command]
-/// 更新日時の新しい順でメモの一覧を返します。
-pub fn list_notes(app: AppHandle) -> Result<Vec<NoteSummary>, String> {
-    let directory = notes_directory(&app)?;
-    Ok(scan_note_entries(&directory)?
+/// 指定ディレクトリのメモ一覧を、更新日時の新しい順で返します。
+fn list_notes_in_directory(directory: &Path) -> Result<Vec<NoteSummary>, String> {
+    Ok(scan_note_entries(directory)?
         .into_iter()
         .map(|entry| NoteSummary {
             filename: entry.filename,
             updated_at: entry.updated_at,
         })
         .collect())
+}
+
+#[tauri::command]
+/// 更新日時の新しい順でメモの一覧を返します。
+pub fn list_notes(app: AppHandle) -> Result<Vec<NoteSummary>, String> {
+    list_notes_in_directory(&notes_directory(&app)?)
 }
 
 #[tauri::command]
@@ -368,22 +372,31 @@ pub async fn search_notes(app: AppHandle, query: String) -> Result<Vec<NoteSearc
         .map_err(|error| format!("メモを検索できませんでした: {error}"))?
 }
 
+/// 指定ディレクトリから、指定したファイル名のメモを読み込みます。
+fn open_note_in_directory(directory: &Path, filename: String) -> Result<NoteDocument, String> {
+    validate_filename(&filename)?;
+    let content = fs::read_to_string(directory.join(&filename))
+        .map_err(|error| format!("メモを読み込めませんでした: {error}"))?;
+    Ok(NoteDocument { filename, content })
+}
+
 #[tauri::command]
 /// 指定したファイル名のメモを読み込みます。
 pub fn open_note(app: AppHandle, filename: String) -> Result<NoteDocument, String> {
-    validate_filename(&filename)?;
-    let path = notes_directory(&app)?.join(&filename);
-    let content =
-        fs::read_to_string(path).map_err(|error| format!("メモを読み込めませんでした: {error}"))?;
-    Ok(NoteDocument { filename, content })
+    open_note_in_directory(&notes_directory(&app)?, filename)
+}
+
+/// 指定ディレクトリから、指定したファイル名のメモを削除します。
+fn delete_note_in_directory(directory: &Path, filename: &str) -> Result<(), String> {
+    validate_filename(filename)?;
+    fs::remove_file(directory.join(filename))
+        .map_err(|error| format!("メモを削除できませんでした: {error}"))
 }
 
 #[tauri::command]
 /// 指定したファイル名のメモを削除します。
 pub fn delete_note(app: AppHandle, filename: String) -> Result<(), String> {
-    validate_filename(&filename)?;
-    let path = notes_directory(&app)?.join(filename);
-    fs::remove_file(path).map_err(|error| format!("メモを削除できませんでした: {error}"))
+    delete_note_in_directory(&notes_directory(&app)?, &filename)
 }
 
 #[cfg(test)]
@@ -515,6 +528,70 @@ mod tests {
         let entries = scan_note_entries(&directory).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].filename, "メモ.txt");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn list_notes_returns_summaries_newest_first() {
+        let directory = test_directory("list-notes");
+        fs::write(directory.join("古い.txt"), "本文").unwrap();
+        fs::write(directory.join("新しい.md"), "本文").unwrap();
+        fs::write(directory.join("対象外.csv"), "本文").unwrap();
+        // 更新日時を明示して、並び順を決定的にします。
+        let old_time = UNIX_EPOCH + std::time::Duration::from_millis(1_000);
+        let new_time = UNIX_EPOCH + std::time::Duration::from_millis(2_000);
+        fs::File::options()
+            .write(true)
+            .open(directory.join("古い.txt"))
+            .unwrap()
+            .set_modified(old_time)
+            .unwrap();
+        fs::File::options()
+            .write(true)
+            .open(directory.join("新しい.md"))
+            .unwrap()
+            .set_modified(new_time)
+            .unwrap();
+
+        let notes = list_notes_in_directory(&directory).unwrap();
+        let filenames: Vec<&str> = notes.iter().map(|note| note.filename.as_str()).collect();
+        assert_eq!(filenames, vec!["新しい.md", "古い.txt"]);
+        assert_eq!(notes[0].updated_at, 2_000);
+        assert_eq!(notes[1].updated_at, 1_000);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn list_notes_errors_when_directory_is_missing() {
+        let directory = test_directory("list-missing");
+        fs::remove_dir_all(&directory).unwrap();
+        assert!(list_notes_in_directory(&directory).is_err());
+    }
+
+    #[test]
+    fn open_and_delete_note_in_directory() {
+        let directory = test_directory("open-delete");
+        fs::write(directory.join("メモ.txt"), "本文").unwrap();
+
+        let document = open_note_in_directory(&directory, "メモ.txt".to_owned()).unwrap();
+        assert_eq!(document.filename, "メモ.txt");
+        assert_eq!(document.content, "本文");
+
+        delete_note_in_directory(&directory, "メモ.txt").unwrap();
+        assert!(!directory.join("メモ.txt").exists());
+        // 消えた後の読み込み・削除はエラーになります。
+        assert!(open_note_in_directory(&directory, "メモ.txt".to_owned()).is_err());
+        assert!(delete_note_in_directory(&directory, "メモ.txt").is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn open_and_delete_reject_invalid_filenames() {
+        let directory = test_directory("open-delete-invalid");
+        // ディレクトリの外を指す名前や予約語は、ファイルに触れる前に弾きます。
+        assert!(open_note_in_directory(&directory, "../メモ.txt".to_owned()).is_err());
+        assert!(delete_note_in_directory(&directory, "../メモ.txt").is_err());
+        assert!(delete_note_in_directory(&directory, "CON.txt").is_err());
         fs::remove_dir_all(directory).unwrap();
     }
 
