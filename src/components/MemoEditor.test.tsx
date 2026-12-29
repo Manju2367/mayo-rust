@@ -377,4 +377,132 @@ describe("MemoEditor", () => {
     });
     expect(openUrl).toHaveBeenCalledWith("https://www.example.org");
   });
+
+  it("編集中はアクティブ一致へスクロールし戻さず、アクティブが変わったときだけスクロールする", () => {
+    const scrollIntoView = vi.spyOn(EditorView, "scrollIntoView");
+    try {
+      const { rerender } = render(
+        <MemoEditor
+          value="牛乳と牛乳"
+          onChange={() => {}}
+          placeholder="メモ"
+          searchMatches={[
+            { start: 0, end: 2 },
+            { start: 3, end: 5 },
+          ]}
+          activeSearchMatchIndex={0}
+          markdown={false}
+        />,
+      );
+      // 一致が現れた直後はアクティブ一致へスクロールします。
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      scrollIntoView.mockClear();
+
+      // 別の場所を編集して一致位置がずれても、アクティブが同じなら引き戻しません。
+      rerender(
+        <MemoEditor
+          value="前置き牛乳と牛乳"
+          onChange={() => {}}
+          placeholder="メモ"
+          searchMatches={[
+            { start: 3, end: 5 },
+            { start: 6, end: 8 },
+          ]}
+          activeSearchMatchIndex={0}
+          markdown={false}
+        />,
+      );
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      // 次の一致へ移ったらスクロールします。
+      rerender(
+        <MemoEditor
+          value="前置き牛乳と牛乳"
+          onChange={() => {}}
+          placeholder="メモ"
+          searchMatches={[
+            { start: 3, end: 5 },
+            { start: 6, end: 8 },
+          ]}
+          activeSearchMatchIndex={1}
+          markdown={false}
+        />,
+      );
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    } finally {
+      scrollIntoView.mockRestore();
+    }
+  });
+
+  it("複数範囲の置換は1回のundoで戻り、無関係な番号リストを振り直さない", () => {
+    const ref = createRef<MemoEditorHandle>();
+    render(
+      <MemoEditor
+        ref={ref}
+        value={"牛乳\n1. a\n3. b\n牛乳"}
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[]}
+        activeSearchMatchIndex={0}
+        markdown={true}
+      />,
+    );
+    act(() => {
+      ref.current?.replaceRanges([
+        { start: 0, end: 2, text: "卵" },
+        { start: 13, end: 15, text: "卵" },
+      ]);
+    });
+    // 意図的に不揃いな番号（1. の次が 3.）はそのまま残ります。
+    expect(ref.current?.getValue()).toBe("卵\n1. a\n3. b\n卵");
+    act(() => {
+      ref.current?.undo();
+    });
+    expect(ref.current?.getValue()).toBe("牛乳\n1. a\n3. b\n牛乳");
+  });
+
+  it("通常行のShift+Tabはインデントを戻し、タブ文字を入れない", () => {
+    const ref = createRef<MemoEditorHandle>();
+    const { container, rerender } = render(
+      <MemoEditor
+        ref={ref}
+        value="    本文"
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[]}
+        activeSearchMatchIndex={0}
+        markdown={false}
+      />,
+    );
+    const pressShiftTab = () => {
+      const event = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        container.querySelector(".cm-content")?.dispatchEvent(event);
+      });
+    };
+    pressShiftTab();
+    expect(ref.current?.getValue()).toBe("本文");
+    // インデントがなければ何も入りません。
+    pressShiftTab();
+    expect(ref.current?.getValue()).toBe("本文");
+
+    rerender(
+      <MemoEditor
+        ref={ref}
+        value={"\t本文"}
+        onChange={() => {}}
+        placeholder="メモ"
+        searchMatches={[]}
+        activeSearchMatchIndex={0}
+        markdown={false}
+      />,
+    );
+    pressShiftTab();
+    expect(ref.current?.getValue()).toBe("本文");
+  });
 });

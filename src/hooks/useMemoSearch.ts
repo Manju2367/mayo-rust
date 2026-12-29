@@ -162,12 +162,13 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
     const current = currentMatches();
     if (current.length === 0) return;
     // 隠れたMarkdown記号に触れる一致はmatchesに入っていないため、
-    // 一致範囲だけを後ろから置き換えて記号を壊さないようにします。
-    let nextMemo = memo;
-    for (const match of [...current].reverse()) {
-      nextMemo = `${nextMemo.slice(0, match.start)}${replaceText}${nextMemo.slice(match.end)}`;
-    }
-    if (!insertMemoText(0, memo.length, nextMemo)) return;
+    // 一致範囲だけを1回の変更で置き換えて記号を壊さないようにします。
+    // 全文置換にすると触れていない行まで変更扱いになり、カーソルが
+    // 末尾へ飛んだり、無関係な番号リストまで振り直されたりします。
+    const replaced = editor.current?.replaceRanges(
+      current.map((match) => ({ start: match.start, end: match.end, text: replaceText })),
+    );
+    if (!replaced) return;
     setActiveMatchIndex(0);
   }
 

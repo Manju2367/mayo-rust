@@ -11,6 +11,13 @@ export interface MemoEditorHandle {
   getValue: () => string;
   /** 範囲を置き換えます。undo履歴に乗ります。 */
   replaceRange: (start: number, end: number, text: string) => boolean;
+  /**
+   * 複数の範囲を1回の変更で置き換えます（すべて置換用）。
+   * 全文置換と違い、触れていない行は変更として扱われず、
+   * カーソル位置もCodeMirrorのマッピングで保持されます。
+   * undoは1回でまとめて戻ります。
+   */
+  replaceRanges: (ranges: { start: number; end: number; text: string }[]) => boolean;
   undo: () => boolean;
   /** 文字倍率の変更など、表示寸法が変わったときに再計測させます。 */
   refresh: () => void;
@@ -86,6 +93,35 @@ function insertTab(view: EditorView): boolean {
 }
 
 /**
+ * Shift+Tabで選択行の行頭インデントを1段（タブ文字1つ、または
+ * 半角スペース最大4つ）戻します。Markdownのリスト文脈では
+ * markdownInput側の処理が先に働くため、ここに来るのは通常行と
+ * .txtの行だけです。インデントがなければ何もしません。
+ * 以前はShift+Tabでもタブ文字が挿入されていました。
+ */
+function outdentLines(view: EditorView): boolean {
+  const { state } = view;
+  const changes: { from: number; to: number }[] = [];
+  const seenLineNumbers = new Set<number>();
+  for (const range of state.selection.ranges) {
+    const firstLine = state.doc.lineAt(range.from).number;
+    // 選択末尾が行頭ちょうどのとき、その行は選択に含まれていないものとして扱います。
+    const lastLine = state.doc.lineAt(Math.max(range.from, range.to - 1)).number;
+    for (let lineNumber = firstLine; lineNumber <= lastLine; lineNumber += 1) {
+      if (seenLineNumbers.has(lineNumber)) continue;
+      seenLineNumbers.add(lineNumber);
+      const line = state.doc.line(lineNumber);
+      const indent = /^(?:\t| {1,4})/.exec(line.text);
+      if (indent) changes.push({ from: line.from, to: line.from + indent[0].length });
+    }
+  }
+  if (changes.length > 0) {
+    view.dispatch({ changes, scrollIntoView: true });
+  }
+  return true;
+}
+
+/**
  * メモ本文のエディタです。CodeMirror 6で編集し、.mdメモではMarkdownをライブ表示します。
  * 本文の正は親が持つ文字列で、外部から値が変わったら（メモの切り替えなど）
  * undo履歴ごと作り直して、前のメモの内容へundoで戻れないようにします。
@@ -112,6 +148,12 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
   // 直前に当てた検索ハイライトが空だったかどうかです。
   // 一致なしが続く間は打鍵ごとにdispatchしないために使います。
   const lastHighlightWasEmptyRef = useRef(false);
+  // 前回スクロールしたときのアクティブ一致です。編集中に一致の位置が
+  // ずれても、アクティブが変わっていなければ表示を引き戻しません。
+  const lastScrolledActiveRef = useRef<{ index: number; hadMatches: boolean }>({
+    index: -1,
+    hadMatches: false,
+  });
   const placeholderCompartmentRef = useRef(new Compartment());
   const placeholderRef = useRef(placeholderText);
   placeholderRef.current = placeholderText;
@@ -132,7 +174,7 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
       EditorView.lineWrapping,
       keymap.of([
         { key: "Tab", run: insertTab },
-        { key: "Shift-Tab", run: insertTab },
+        { key: "Shift-Tab", run: outdentLines },
         // historyKeymapのredoはWindowsではCtrl+Yのみのため、Ctrl+Shift+Zも足します。
         { key: "Mod-Shift-z", run: redo, preventDefault: true },
         ...defaultKeymap,
@@ -200,17 +242,34 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
     // 一致ありからなしへ変わったときは、消すために一度だけdispatchします。
     if (searchMatches.length === 0 && lastHighlightWasEmptyRef.current) return;
     lastHighlightWasEmptyRef.current = searchMatches.length === 0;
-    const active = searchMatches[activeSearchMatchIndex];
     view.dispatch({
-      effects: [
-        setSearchHighlightEffect.of({
-          matches: searchMatches,
-          activeIndex: activeSearchMatchIndex,
-        }),
-        ...(active ? [EditorView.scrollIntoView(active.start, { y: "nearest" })] : []),
-      ],
+      effects: setSearchHighlightEffect.of({
+        matches: searchMatches,
+        activeIndex: activeSearchMatchIndex,
+      }),
     });
   }, [value, searchMatches, activeSearchMatchIndex]);
+
+  // アクティブ一致へのスクロールは、アクティブが変わったときと
+  // 一致が現れたとき（検索を開いた直後・引き継ぎ）だけ行います。
+  // 検索を開いたまま別の場所を編集しても、表示は引き戻されません。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const active = searchMatches[activeSearchMatchIndex];
+    const last = lastScrolledActiveRef.current;
+    const shouldScroll =
+      active !== undefined && (last.index !== activeSearchMatchIndex || !last.hadMatches);
+    lastScrolledActiveRef.current = {
+      index: activeSearchMatchIndex,
+      hadMatches: searchMatches.length > 0,
+    };
+    if (shouldScroll) {
+      view.dispatch({
+        effects: EditorView.scrollIntoView(active.start, { y: "nearest" }),
+      });
+    }
+  }, [searchMatches, activeSearchMatchIndex]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -240,6 +299,18 @@ const MemoEditor = forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEd
       view.dispatch({
         changes: { from: start, to: end, insert: text },
         selection: { anchor: start + text.length },
+      });
+      return true;
+    },
+    replaceRanges: (ranges) => {
+      const view = viewRef.current;
+      if (!view || ranges.length === 0) return false;
+      view.dispatch({
+        changes: ranges.map((range) => ({
+          from: range.start,
+          to: range.end,
+          insert: range.text,
+        })),
       });
       return true;
     },

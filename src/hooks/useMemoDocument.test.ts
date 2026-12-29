@@ -36,6 +36,7 @@ function setup() {
       focus: vi.fn(),
       getValue: () => editorValue.current,
       replaceRange: () => true,
+      replaceRanges: () => true,
       undo: () => true,
       refresh: () => {},
     },

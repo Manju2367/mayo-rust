@@ -730,18 +730,43 @@ function renumberOrderedLists(
     if (!touchesList(oldAnalyzed, oldTouchedLineNumbers)) return transaction;
   }
 
-  // 触れた行を含むリストの塊全体へ範囲を広げます。塊の先頭から
+  // 触れた行を含むリストの塊ごとに範囲を広げます。塊の先頭から
   // 数えることで、開始番号を維持したまま連番に直せます。
-  let firstLineNumber = Math.min(...touchedLineNumbers);
-  let lastLineNumber = Math.max(...touchedLineNumbers);
+  // すべて置換のように離れた場所を一度に触れる変更では、触れた行の
+  // 最小から最大までを一括りにすると、その間にある無関係なリストまで
+  // 振り直してしまうため、塊ごとに分けて処理します。
   const isListLine = (lineNumber: number) => {
     const line = analyzed[lineNumber - 1];
     return line.list !== null || line.continuation !== null;
   };
-  while (firstLineNumber > 1 && isListLine(firstLineNumber - 1)) firstLineNumber -= 1;
-  while (lastLineNumber < newDoc.lines && isListLine(lastLineNumber + 1)) lastLineNumber += 1;
+  // 触れたリスト行と、触れた行の前後にあるリスト行を起点にします。
+  // 前後も見るのは、項目の削除・解除のように変更後の行が通常行に
+  // なっていても、周りのリストを振り直す対象にするためです。
+  const seedLineNumbers = new Set<number>();
+  for (const lineNumber of touchedLineNumbers) {
+    for (const candidate of [lineNumber - 1, lineNumber, lineNumber + 1]) {
+      if (candidate >= 1 && candidate <= newDoc.lines && isListLine(candidate)) {
+        seedLineNumbers.add(candidate);
+      }
+    }
+  }
+  const blocks: { first: number; last: number }[] = [];
+  for (const lineNumber of [...seedLineNumbers].sort((a, b) => a - b)) {
+    let first = lineNumber;
+    let last = lineNumber;
+    while (first > 1 && isListLine(first - 1)) first -= 1;
+    while (last < newDoc.lines && isListLine(last + 1)) last += 1;
+    const previous = blocks[blocks.length - 1];
+    if (previous && first <= previous.last + 1) {
+      previous.last = Math.max(previous.last, last);
+    } else {
+      blocks.push({ first, last });
+    }
+  }
 
-  const changes = orderedListRenumberChanges(newDoc, analyzed, firstLineNumber, lastLineNumber);
+  const changes = blocks.flatMap((block) =>
+    orderedListRenumberChanges(newDoc, analyzed, block.first, block.last),
+  );
   if (changes.length === 0) return transaction;
   return [transaction, { changes, sequential: true }];
 }
@@ -990,6 +1015,11 @@ export function markdownInput(onHoverLink?: LinkHoverHandler): Extension {
         { key: "ArrowRight", run: moveRightAcrossListMarker },
         { key: "Tab", run: indentList },
         { key: "Shift-Tab", run: outdentList },
+        // defaultKeymapのCtrl+] / Ctrl+[がリスト処理を迂回して
+        // 項目行だけにスペースを入れないよう、同じ処理へ寄せます。
+        // 通常行ではfalseを返し、既定のインデント増減に任せます。
+        { key: "Mod-]", run: indentList },
+        { key: "Mod-[", run: outdentList },
       ]),
     ),
     linkMouseHandler(onHoverLink),
