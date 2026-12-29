@@ -91,6 +91,11 @@ export function isDebugUpdateRequested(): Promise<boolean> {
   return invoke<boolean>("debug_update_requested");
 }
 
+/** ショートカット登録に失敗していた場合は、その理由を返します。 */
+export function loadShortcutRegistrationError(): Promise<string | null> {
+  return invoke<string | null>("shortcut_registration_error");
+}
+
 /** アプリを終了します。 */
 export function exitApp(): Promise<void> {
   return invoke("exit_app");

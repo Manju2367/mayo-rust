@@ -52,14 +52,17 @@ fn settings_directory(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 /// 場合はエラーを返し、保存側で上書きしないようにします。
 fn load_settings_from(directory: &Path) -> Result<AppSettings, String> {
     let path = directory.join(SETTINGS_FILENAME);
-    let contents = match fs::read_to_string(&path) {
+    // UTF-8として壊れたファイルもJSON解析失敗として扱い、退避対象に
+    // するため、文字列ではなくバイト列で読みます。権限エラーなどの
+    // 読み込み失敗は退避せず、エラーのまま返します。
+    let contents = match fs::read(&path) {
         Ok(contents) => contents,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(AppSettings::default());
         }
         Err(error) => return Err(format!("設定を読み込めませんでした: {error}")),
     };
-    match serde_json::from_str(&contents) {
+    match serde_json::from_slice(&contents) {
         Ok(settings) => Ok(settings),
         Err(_) => {
             let backup_path = directory.join(BROKEN_SETTINGS_FILENAME);
@@ -192,6 +195,29 @@ mod tests {
             fs::read_to_string(directory.join(BROKEN_SETTINGS_FILENAME)).unwrap(),
             "{\"themeMode\":"
         );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn invalid_utf8_settings_file_is_quarantined_and_default_is_used() {
+        let directory = test_directory("invalid-utf8");
+        let broken = [0xff, 0xfe, b'{', b'}'];
+        fs::write(directory.join(SETTINGS_FILENAME), broken).unwrap();
+
+        let settings = load_settings_from(&directory).unwrap();
+
+        assert_eq!(settings.theme_mode, "light");
+        assert_eq!(settings.memo_font_scale, MEMO_FONT_SCALE_DEFAULT);
+        assert!(!directory.join(SETTINGS_FILENAME).exists());
+        assert_eq!(
+            fs::read(directory.join(BROKEN_SETTINGS_FILENAME)).unwrap(),
+            broken
+        );
+
+        // 退避後は保存も読み込みも通常通りできるようになります。
+        save_settings_to(&directory, &settings).unwrap();
+        let loaded = load_settings_from(&directory).unwrap();
+        assert_eq!(loaded.theme_mode, "light");
         fs::remove_dir_all(directory).unwrap();
     }
 

@@ -27,6 +27,7 @@ import { useMemoSearch } from "./hooks/useMemoSearch";
 import { useMemoDocument } from "./hooks/useMemoDocument";
 import { useWindowLifecycle } from "./hooks/useWindowLifecycle";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
+import { useShortcutRegistrationWarning } from "./hooks/useShortcutRegistrationWarning";
 import SearchToolbar from "./components/SearchToolbar";
 import MemoEditor, { type MemoEditorHandle } from "./components/MemoEditor";
 import { EMPTY_MATCHES } from "./search";
@@ -44,6 +45,7 @@ function countCharacters(text: string): number {
 }
 const NoteList = lazy(() => import("./components/NoteList"));
 function App() {
+  useShortcutRegistrationWarning();
   const [themeMode, changeThemeMode] = useThemeMode();
   const { fontScale, zoomIn, zoomOut, resetZoom, previewFontScale, commitFontScale } =
     useMemoFontScale();
