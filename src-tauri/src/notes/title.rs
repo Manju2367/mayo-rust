@@ -37,10 +37,11 @@ fn title_from_first_line(first_line: &str) -> String {
     let mut title: String = first_line
         .chars()
         .filter(|character| {
-            !matches!(
-                character,
-                '\n' | '\r' | '\t' | '/' | '?' | '<' | '>' | '\\' | ':' | '*' | '|' | '"'
-            )
+            !character.is_control()
+                && !matches!(
+                    character,
+                    '/' | '?' | '<' | '>' | '\\' | ':' | '*' | '|' | '"'
+                )
         })
         .collect();
     title = title.trim_end_matches(['.', ' ']).to_owned();
@@ -84,4 +85,76 @@ pub(super) fn is_numbered_copy(filename_stem: &str, title: &str) -> bool {
     !number.is_empty()
         && number.chars().all(|character| character.is_ascii_digit())
         && number.parse::<u64>().is_ok_and(|number| number > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn title_removes_forbidden_and_control_characters() {
+        // Windowsで使えない文字と制御文字は、検証側と揃えて除きます。
+        assert_eq!(
+            title_from_first_line("買/い?物<>:*|\"\\\u{0007}\tメモ"),
+            "買い物メモ"
+        );
+    }
+
+    #[test]
+    fn title_trims_trailing_dots_and_spaces() {
+        assert_eq!(title_from_first_line("買い物...  "), "買い物");
+        assert_eq!(title_from_first_line("買い物. メモ"), "買い物. メモ");
+    }
+
+    #[test]
+    fn title_escapes_reserved_names_only() {
+        assert_eq!(title_from_first_line("CON"), "CON_");
+        assert_eq!(title_from_first_line("con."), "con_");
+        assert_eq!(title_from_first_line("com1"), "com1_");
+        assert_eq!(title_from_first_line("LPT9"), "LPT9_");
+        assert_eq!(title_from_first_line("console"), "console");
+        assert_eq!(title_from_first_line("com0"), "com0");
+        assert_eq!(title_from_first_line("com10"), "com10");
+    }
+
+    #[test]
+    fn title_falls_back_to_timestamp_when_empty() {
+        for first_line in ["", "   ", "...", "/*?"] {
+            let title = title_from_first_line(first_line);
+            assert!(title.starts_with("メモ-"), "{first_line:?} -> {title}");
+        }
+    }
+
+    #[test]
+    fn title_truncates_over_twenty_utf16_units() {
+        // ちょうど20単位はそのまま、超えたら19単位＋省略記号です。
+        assert_eq!(title_from_first_line(&"あ".repeat(20)), "あ".repeat(20));
+        assert_eq!(
+            title_from_first_line(&"あ".repeat(21)),
+            format!("{}…", "あ".repeat(19))
+        );
+        // サロゲートペア（2単位）は途中で割らず、収まる分だけ残します。
+        assert_eq!(title_from_first_line(&"😀".repeat(10)), "😀".repeat(10));
+        assert_eq!(
+            title_from_first_line(&"😀".repeat(11)),
+            format!("{}…", "😀".repeat(9))
+        );
+    }
+
+    #[test]
+    fn title_plain_text_only_for_markdown() {
+        assert_eq!(title_for_first_line("# 買い物", "md"), "買い物");
+        assert_eq!(title_for_first_line("# 買い物", "txt"), "# 買い物");
+    }
+
+    #[test]
+    fn numbered_copy_requires_positive_number() {
+        assert!(is_numbered_copy("買い物 (1)", "買い物"));
+        assert!(is_numbered_copy("買い物 (12)", "買い物"));
+        assert!(!is_numbered_copy("買い物 (0)", "買い物"));
+        assert!(!is_numbered_copy("買い物 ()", "買い物"));
+        assert!(!is_numbered_copy("買い物 (a)", "買い物"));
+        assert!(!is_numbered_copy("買い物", "買い物"));
+        assert!(!is_numbered_copy("別の題 (1)", "買い物"));
+    }
 }
