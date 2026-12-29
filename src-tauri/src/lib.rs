@@ -2,15 +2,29 @@ mod atomic_write;
 mod notes;
 mod settings;
 
+use std::sync::Mutex;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Position, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+/// ショートカット登録に失敗した理由を、フロントエンドが起動後に
+/// 一度だけ通知できるよう保持します。登録はsetupで走るため、
+/// イベントだけだとフロントエンドの待ち受け開始前に届いて
+/// 消えてしまうことがあります。
+#[derive(Default)]
+struct ShortcutRegistrationError(Mutex<Option<String>>);
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // 二重起動を防ぎ、後発の起動では既存ウィンドウを表示します。
+        // 他のプラグインより先に登録する必要があります。
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
+        .manage(ShortcutRegistrationError::default())
         .plugin(tauri_plugin_prevent_default::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
@@ -42,6 +56,13 @@ pub fn run() {
             // トレイから開く代替経路があるため、失敗しても起動は続けます。
             if let Err(error) = app.global_shortcut().register("CommandOrControl+Alt+M") {
                 eprintln!("グローバルショートカットを登録できませんでした: {error}");
+                // releaseビルドではstderrが見えないため、フロントエンドへ
+                // 伝えてToastで一度だけ知らせます。待ち受け開始前でも
+                // 取りこぼさないよう、状態にも残して後から引ける形にします。
+                if let Ok(mut stored) = app.state::<ShortcutRegistrationError>().0.lock() {
+                    *stored = Some(error.to_string());
+                }
+                let _ = app.emit("shortcut-registration-failed", ());
             }
             if let Some(window) = app.get_webview_window("main") {
                 window.set_fullscreen(true)?;
@@ -99,11 +120,8 @@ pub fn run() {
                         button_state: MouseButtonState::Up,
                         ..
                     } = event
-                        && let Some(window) = tray.app_handle().get_webview_window("main")
                     {
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                        let _ = window.emit("window-shown", ());
+                        show_main_window(tray.app_handle());
                     }
                 })
                 .build(app)?;
@@ -121,10 +139,31 @@ pub fn run() {
             settings::load_memo_font_scale,
             settings::save_memo_font_scale,
             debug_update_requested,
+            shortcut_registration_error,
             exit_app
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// メインウィンドウを表示してフォーカスし、表示されたことを
+/// フロントエンドへ知らせます。トレイクリックと二重起動時の
+/// 既存ウィンドウ表示で共通に使います。
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+        let _ = window.emit("window-shown", ());
+    }
+}
+
+/// ショートカット登録に失敗していた場合は、その理由を返します。
+/// フロントエンドが起動直後に一度だけ確認して通知に使います。
+#[tauri::command]
+fn shortcut_registration_error(
+    state: tauri::State<'_, ShortcutRegistrationError>,
+) -> Option<String> {
+    state.0.lock().ok().and_then(|stored| stored.clone())
 }
 
 /// Windows起動時の自動起動を切り替え、切り替え後の登録状態を返します。
