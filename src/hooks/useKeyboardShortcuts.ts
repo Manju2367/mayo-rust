@@ -21,6 +21,8 @@ interface KeyboardShortcutsOptions {
   isListDialogOpenRef: RefObject<boolean>;
   /** 検索バー表示中のキー操作。処理したら true を返します。 */
   onSearchKeyDown: (event: KeyboardEvent) => boolean;
+  /** メモ画面でエディタ／検索バー外からTabで戻る先へフォーカスします。 */
+  focusMemoSurface: () => void;
 }
 
 /**
@@ -33,6 +35,7 @@ export function useKeyboardShortcuts({
   isDialogOpenRef,
   isListDialogOpenRef,
   onSearchKeyDown,
+  focusMemoSurface,
 }: KeyboardShortcutsOptions) {
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
@@ -40,6 +43,8 @@ export function useKeyboardShortcuts({
   currentPageRef.current = currentPage;
   const onSearchKeyDownRef = useRef(onSearchKeyDown);
   onSearchKeyDownRef.current = onSearchKeyDown;
+  const focusMemoSurfaceRef = useRef(focusMemoSurface);
+  focusMemoSurfaceRef.current = focusMemoSurface;
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
@@ -63,10 +68,15 @@ export function useKeyboardShortcuts({
         // フォーカス循環だけに使います。テーマ切替や文字倍率などの補助UIは
         // Tab順序から外してありますが、スライダーのつまみだけはAstryx側で
         // tabIndexが固定され外せないため、ここで到達を止めます。
+        // ただし補助UIやbodyにフォーカスがある状態で止めるだけだと
+        // Tabで戻れなくなるため、エディタ（検索表示中は検索欄）へ移します。
         if (onSearchKeyDownRef.current(event)) return;
         const target = event.target;
         const inEditor = target instanceof HTMLElement && target.closest(".cm-content") !== null;
-        if (!inEditor) event.preventDefault();
+        if (!inEditor) {
+          event.preventDefault();
+          focusMemoSurfaceRef.current();
+        }
         return;
       }
       if (currentPageRef.current === "memo" && onSearchKeyDownRef.current(event)) {
