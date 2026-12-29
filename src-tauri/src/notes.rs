@@ -1921,8 +1921,7 @@ mod tests {
         // 編集中に外部で削除された状態から、タイトル変更を伴う保存をします。
         let directory = test_directory("save-missing-current");
         let filename =
-            save_note_in_directory(&directory, "新しい題\n本文", Some("旅行.txt"), "txt")
-                .unwrap();
+            save_note_in_directory(&directory, "新しい題\n本文", Some("旅行.txt"), "txt").unwrap();
         assert_eq!(filename, "新しい題.txt");
         assert_eq!(
             fs::read_to_string(directory.join(&filename)).unwrap(),
@@ -1937,8 +1936,7 @@ mod tests {
         let directory = test_directory("save-missing-taken");
         fs::write(directory.join("新しい題.txt"), "既存").unwrap();
         let filename =
-            save_note_in_directory(&directory, "新しい題\n本文", Some("旅行.txt"), "txt")
-                .unwrap();
+            save_note_in_directory(&directory, "新しい題\n本文", Some("旅行.txt"), "txt").unwrap();
         assert_eq!(filename, "新しい題 (1).txt");
         assert_eq!(
             fs::read_to_string(directory.join("新しい題.txt")).unwrap(),
