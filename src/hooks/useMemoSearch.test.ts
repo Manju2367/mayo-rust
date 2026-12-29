@@ -9,6 +9,7 @@ function setup(memo: string, isMarkdown = false) {
       focus: () => {},
       getValue: () => memo,
       replaceRange: (_start: number, _end: number, _text: string) => true,
+      replaceRanges: (_ranges: { start: number; end: number; text: string }[]) => true,
       undo: () => true,
       refresh: () => {},
     },
@@ -46,13 +47,14 @@ describe("useMemoSearchのMarkdown検索", () => {
   });
 
   it("すべて置換しても隠れた記号を壊さない", () => {
-    const replaced: string[] = [];
+    const replaced: { start: number; end: number; text: string }[][] = [];
     const editor = {
       current: {
         focus: () => {},
         getValue: () => "**牛乳**と牛乳",
-        replaceRange: (_start: number, _end: number, text: string) => {
-          replaced.push(text);
+        replaceRange: (_start: number, _end: number, _text: string) => true,
+        replaceRanges: (ranges: { start: number; end: number; text: string }[]) => {
+          replaced.push(ranges);
           return true;
         },
         undo: () => true,
@@ -63,7 +65,13 @@ describe("useMemoSearchのMarkdown検索", () => {
     act(() => result.current.changeSearchQuery("牛乳"));
     act(() => result.current.setReplaceText("卵"));
     act(() => result.current.replaceAllMatches());
-    expect(replaced).toEqual(["**卵**と卵"]);
+    // 全文置換ではなく、一致範囲だけを1回で置き換えます。
+    expect(replaced).toEqual([
+      [
+        { start: 2, end: 4, text: "卵" },
+        { start: 7, end: 9, text: "卵" },
+      ],
+    ]);
   });
 });
 

@@ -9,6 +9,7 @@ function setup(currentPage: "memo" | "list", isSearchOpen: boolean) {
       focus: vi.fn(),
       getValue: () => "",
       replaceRange: () => true,
+      replaceRanges: () => true,
       undo: () => true,
       refresh: () => {},
     },
