@@ -219,6 +219,7 @@ function continuationInfo(context: ListContext, indentLength: number): Continuat
 
 // 同じ本文に対する判定は使い回します。本文（Text）は不変で、
 // 打鍵のたびに新しい本文になるため、古い判定が残ることはありません。
+// 返り値は共有されるので、呼び出し側で書き換えないでください。
 const analyzedCache = new WeakMap<Text, AnalyzedListLine[]>();
 
 /**
@@ -346,6 +347,7 @@ export function analyzeListLines(doc: Text, tree?: Tree): AnalyzedListLine[] {
     });
   }
 
+  Object.freeze(analyzed);
   analyzedCache.set(doc, analyzed);
   return analyzed;
 }

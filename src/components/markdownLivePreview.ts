@@ -48,12 +48,21 @@ class BulletWidget extends WidgetType {
   }
 }
 
-/** チェックボックスです。クリックで本文の [ ] / [x] を切り替えます。 */
-class CheckboxWidget extends WidgetType {
+/**
+ * チェックボックスです。クリックで本文の [ ] / [x] を切り替えます。
+ *
+ * eqに絶対位置を含めると、チェックボックスより上で1文字打つだけで
+ * 以降の全チェックボックスのDOMが作り直されます。そのためeqは
+ * チェック状態・挿入形式・記号内の相対位置だけを見て、クリック時は
+ * DOMの現在位置（posAtDOM）から切り替える文字の位置を求めます。
+ * 状態はDOM側にも持たせ、updateDOMでDOMを使い回した場合も
+ * クリック処理が古い状態を読まないようにします。
+ */
+export class CheckboxWidget extends WidgetType {
   constructor(
     private readonly checked: boolean,
-    /** チェック状態を表す1文字（空白か x）の位置です。- [] の場合は ] の位置で、x を挿入します。 */
-    private readonly statePosition: number,
+    /** 記号の開始位置から、チェック状態を表す1文字までの相対位置です。- [] の場合は ] の位置で、x を挿入します。 */
+    private readonly stateOffset: number,
     private readonly insertState: boolean = false,
   ) {
     super();
@@ -65,32 +74,55 @@ class CheckboxWidget extends WidgetType {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.className = "memo-md-checkbox";
-    checkbox.checked = this.checked;
     checkbox.tabIndex = -1;
-    checkbox.setAttribute("aria-label", this.checked ? "完了済み" : "未完了");
+    slot.appendChild(checkbox);
+    this.applyToDOM(slot, checkbox);
     checkbox.addEventListener("mousedown", (event) => {
       // カーソル移動で生テキスト表示に切り替わる前に、チェックだけを切り替えます。
       event.preventDefault();
       event.stopPropagation();
+      const statePosition = view.posAtDOM(slot) + Number(slot.dataset.stateOffset ?? 0);
       view.dispatch({
-        changes: this.insertState
-          ? { from: this.statePosition, insert: "x" }
-          : {
-              from: this.statePosition,
-              to: this.statePosition + 1,
-              insert: this.checked ? " " : "x",
-            },
+        changes:
+          slot.dataset.insertState === "true"
+            ? { from: statePosition, insert: "x" }
+            : {
+                from: statePosition,
+                to: statePosition + 1,
+                insert: slot.dataset.checked === "true" ? " " : "x",
+              },
       });
     });
-    slot.appendChild(checkbox);
+    checkbox.addEventListener("click", (event) => {
+      // mousedownで本文と表示を切り替え済みです。clickの標準動作まで
+      // 通すと、使い回されたDOMのチェックがもう一度切り替わり、
+      // 表示状態とテキストが1回分ずれてしまいます。
+      event.preventDefault();
+      event.stopPropagation();
+    });
     return slot;
+  }
+
+  updateDOM(dom: HTMLElement): boolean {
+    const checkbox = dom.querySelector<HTMLInputElement>("input.memo-md-checkbox");
+    if (!checkbox) return false;
+    this.applyToDOM(dom, checkbox);
+    return true;
+  }
+
+  private applyToDOM(slot: HTMLElement, checkbox: HTMLInputElement) {
+    checkbox.checked = this.checked;
+    checkbox.setAttribute("aria-label", this.checked ? "完了済み" : "未完了");
+    slot.dataset.checked = String(this.checked);
+    slot.dataset.insertState = String(this.insertState);
+    slot.dataset.stateOffset = String(this.stateOffset);
   }
 
   eq(other: WidgetType): boolean {
     return (
       other instanceof CheckboxWidget &&
       other.checked === this.checked &&
-      other.statePosition === this.statePosition &&
+      other.stateOffset === this.stateOffset &&
       other.insertState === this.insertState
     );
   }
@@ -283,7 +315,7 @@ export function buildMarkdownDecorations(state: EditorState): {
         } else markMarkerSlot(listMark.from, markerEnd);
       } else {
         const widget = Decoration.replace({
-          widget: new CheckboxWidget(checked, item.statePosition, emptyBracket),
+          widget: new CheckboxWidget(checked, item.statePosition - listMark.from, emptyBracket),
         });
         decorations.push(widget.range(listMark.from, markerEnd));
         atomic.push(widget.range(listMark.from, markerEnd));
@@ -337,6 +369,33 @@ export function buildMarkdownDecorations(state: EditorState): {
   }
 }
 
+/**
+ * 選択範囲のうち、装飾の見え方に影響する部分だけを表す署名です。
+ * 行頭記号はカーソル行、太字・コード・リンクの記号は要素内に
+ * カーソルがあるかどうかで出し入れが決まるため、その2つが
+ * 変わらなければ装飾を作り直す必要はありません。
+ */
+export function markdownSelectionSignature(state: EditorState): string {
+  const doc = state.doc;
+  const activeLines = new Set<number>();
+  for (const range of state.selection.ranges) {
+    const firstLine = doc.lineAt(range.from).number;
+    const lastLine = doc.lineAt(range.to).number;
+    for (let line = firstLine; line <= lastLine; line += 1) activeLines.add(line);
+  }
+  const activeElements: number[] = [];
+  const elements = collectMarkdownElements(syntaxTree(state), doc);
+  elements.forEach((element, index) => {
+    if (element.kind !== "strong" && element.kind !== "code" && element.kind !== "link") return;
+    if (
+      state.selection.ranges.some((range) => range.from <= element.to && range.to >= element.from)
+    ) {
+      activeElements.push(index);
+    }
+  });
+  return `${[...activeLines].sort((a, b) => a - b).join(",")}|${activeElements.join(",")}`;
+}
+
 const markdownLivePreviewPlugin = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
@@ -354,11 +413,14 @@ const markdownLivePreviewPlugin = ViewPlugin.fromClass(
       state: EditorState;
       startState: EditorState;
     }) {
-      // パースが進んだときも装飾を作り直します。
+      // パースが進んだときも装飾を作り直します。カーソル移動だけの
+      // ときは、記号の出し入れが変わる場合に限って作り直します。
       if (
         update.docChanged ||
-        update.selectionSet ||
-        syntaxTree(update.state) !== syntaxTree(update.startState)
+        syntaxTree(update.state) !== syntaxTree(update.startState) ||
+        (update.selectionSet &&
+          markdownSelectionSignature(update.state) !==
+            markdownSelectionSignature(update.startState))
       ) {
         const built = buildMarkdownDecorations(update.state);
         this.decorations = built.decorations;

@@ -1,7 +1,15 @@
+// @vitest-environment jsdom
+
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { describe, expect, it } from "vitest";
-import { buildMarkdownDecorations, markdownLivePreview } from "./markdownLivePreview";
+import {
+  CheckboxWidget,
+  buildMarkdownDecorations,
+  markdownLivePreview,
+  markdownSelectionSignature,
+} from "./markdownLivePreview";
+import { collectMarkdownElements, markdownParser } from "./markdownElements";
 import { analyzeListLines } from "./markdownInput";
 
 interface CollectedDecoration {
@@ -435,5 +443,76 @@ describe("markdownLivePreviewの装飾", () => {
     const doc = "# 見出し\n本文";
     const { atomic } = decorationsAt(doc, doc.length);
     expect(atomic.map((r) => doc.slice(r.from, r.to))).toContain("# ");
+  });
+});
+
+describe("装飾の再構築削減（M2）", () => {
+  it("同じツリー・本文の要素抽出とリスト判定は使い回す", () => {
+    const doc = EditorState.create({ doc: "- 項目\n  続き" }).doc;
+    const tree = markdownParser.parse(doc.toString());
+    expect(collectMarkdownElements(tree, doc)).toBe(collectMarkdownElements(tree, doc));
+    expect(analyzeListLines(doc)).toBe(analyzeListLines(doc));
+  });
+
+  it("記号の出し入れが変わらないカーソル移動では署名が変わらない", () => {
+    const doc = "# 見出し\n**太字**と通常文\n- 項目";
+    const signatureAt = (cursor: number) => {
+      const state = EditorState.create({
+        doc,
+        extensions: [markdownLivePreview()],
+        selection: EditorSelection.cursor(cursor),
+      });
+      ensureSyntaxTree(state, doc.length, 5000);
+      return markdownSelectionSignature(state);
+    };
+    // 同じ行の中で、太字の外を動く分には変わりません。
+    expect(signatureAt(doc.indexOf("と") + 1)).toBe(signatureAt(doc.indexOf("通常")));
+    // 太字の中へ入る、別の行へ移ると変わります。
+    expect(signatureAt(doc.indexOf("太字"))).not.toBe(signatureAt(doc.indexOf("と") + 1));
+    expect(signatureAt(3)).not.toBe(signatureAt(doc.indexOf("と") + 1));
+  });
+});
+
+describe("CheckboxWidget（M3）", () => {
+  it("絶対位置が違っても同じ状態ならeqで、クリックはDOMの現在位置で切り替える", () => {
+    const dispatched: unknown[] = [];
+    let domPosition = 10;
+    const view = {
+      posAtDOM: () => domPosition,
+      dispatch: (spec: unknown) => dispatched.push(spec),
+    };
+    const widget = new CheckboxWidget(false, 3);
+    const dom = widget.toDOM(view as never);
+    // 上の行に文字が増えて位置がずれても、eqのままDOMが使い回されます。
+    expect(widget.eq(new CheckboxWidget(false, 3))).toBe(true);
+    expect(widget.eq(new CheckboxWidget(true, 3))).toBe(false);
+    domPosition = 25;
+    dom.querySelector("input")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(dispatched).toEqual([{ changes: { from: 28, to: 29, insert: "x" } }]);
+  });
+
+  it("updateDOMで状態を更新してもクリックが古い状態を読まない", () => {
+    const dispatched: unknown[] = [];
+    const view = {
+      posAtDOM: () => 0,
+      dispatch: (spec: unknown) => dispatched.push(spec),
+    };
+    const dom = new CheckboxWidget(false, 3).toDOM(view as never);
+    expect(new CheckboxWidget(true, 3).updateDOM(dom)).toBe(true);
+    const checkbox = dom.querySelector<HTMLInputElement>("input");
+    expect(checkbox?.checked).toBe(true);
+    checkbox?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(dispatched).toEqual([{ changes: { from: 3, to: 4, insert: " " } }]);
+  });
+
+  it("- [] 形式はxを挿入する", () => {
+    const dispatched: unknown[] = [];
+    const view = {
+      posAtDOM: () => 5,
+      dispatch: (spec: unknown) => dispatched.push(spec),
+    };
+    const dom = new CheckboxWidget(false, 3, true).toDOM(view as never);
+    dom.querySelector("input")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(dispatched).toEqual([{ changes: { from: 8, insert: "x" } }]);
   });
 });
