@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { EMPTY_MATCHES, findMatches } from "../search";
+import { nextWrappedIndex } from "../wrappedIndex";
 import type { MemoEditorHandle } from "../components/MemoEditor";
 
 interface MemoSearchRefs {
@@ -133,7 +134,7 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
   function moveSearchMatch(direction: -1 | 1) {
     const current = currentMatches();
     if (current.length === 0) return;
-    setActiveMatchIndex((index) => (index + direction + current.length) % current.length);
+    setActiveMatchIndex((index) => nextWrappedIndex(index, direction, current.length));
   }
 
   /** エディタの範囲を置き換えます（undo履歴に乗ります）。 */
@@ -208,8 +209,7 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
       // エディタ編集中のTabはタブ文字・インデントとして働くのが正しいためです。
       if (currentIndex === -1) return false;
       event.preventDefault();
-      const nextIndex =
-        (currentIndex + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length;
+      const nextIndex = nextWrappedIndex(currentIndex, event.shiftKey ? -1 : 1, focusable.length);
       focusable[nextIndex]?.focus();
       return true;
     }
