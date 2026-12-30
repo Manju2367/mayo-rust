@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { isDebugUpdateRequested } from "../api";
@@ -19,13 +19,34 @@ export function useAppUpdate() {
   const installUpdateAfterQuitRef = useRef(false);
   // 終了時の後始末で最新の準備完了状態を見るためのrefです。
   const isUpdateReadyRef = useRef(false);
+  // 破棄時に止められるよう、デバッグ進捗のタイマーはrefで持ちます。
+  const debugProgressTimerRef = useRef<number | undefined>(undefined);
+
+  /**
+   * アップデートまわりの状態を初期状態へ戻します。
+   * 破棄・確認失敗・ダウンロード失敗の後始末はここに寄せ、
+   * 進捗や準備完了フラグが残らないようにします。
+   */
+  const resetUpdateState = useCallback(() => {
+    if (debugProgressTimerRef.current !== undefined) {
+      window.clearInterval(debugProgressTimerRef.current);
+      debugProgressTimerRef.current = undefined;
+    }
+    setAvailableUpdate(null);
+    setIsDebugUpdate(false);
+    setUpdateProgress(null);
+    setIsUpdateDownloading(false);
+    setIsUpdateReady(false);
+    setUpdateError("");
+    isUpdateReadyRef.current = false;
+    installUpdateAfterQuitRef.current = false;
+  }, []);
 
   useEffect(() => {
     if (!isTauri()) return;
 
     let disposed = false;
     let updateToClose: Update | null = null;
-    let debugProgressTimer: number | undefined;
     void (async () => {
       const debugUpdateRequested = await isDebugUpdateRequested();
       if (disposed) return;
@@ -34,12 +55,12 @@ export function useAppUpdate() {
         setUpdateProgress(0);
         setIsUpdateDownloading(true);
         let progress = 0;
-        debugProgressTimer = window.setInterval(() => {
+        debugProgressTimerRef.current = window.setInterval(() => {
           progress = Math.min(progress + 10, 100);
           setUpdateProgress(progress);
           if (progress === 100) {
-            window.clearInterval(debugProgressTimer);
-            debugProgressTimer = undefined;
+            window.clearInterval(debugProgressTimerRef.current);
+            debugProgressTimerRef.current = undefined;
             setIsUpdateDownloading(false);
             isUpdateReadyRef.current = true;
             setIsUpdateReady(true);
@@ -82,25 +103,26 @@ export function useAppUpdate() {
       }
     })().catch((error: unknown) => {
       if (!disposed) {
-        setIsUpdateDownloading(false);
+        // 失敗した対象や進捗は残さず、エラー表示だけを残します。
+        resetUpdateState();
         setUpdateError(getErrorMessage(error, "アップデートを確認できませんでした。"));
       }
     });
 
     return () => {
       disposed = true;
-      if (debugProgressTimer !== undefined) window.clearInterval(debugProgressTimer);
+      if (debugProgressTimerRef.current !== undefined) {
+        window.clearInterval(debugProgressTimerRef.current);
+        debugProgressTimerRef.current = undefined;
+      }
       if (updateToClose && !isUpdateReadyRef.current) void updateToClose.close();
     };
-  }, []);
+  }, [resetUpdateState]);
 
   /** ダウンロード済みアップデートを破棄して、表示を消します。 */
   async function deferUpdate() {
     const update = availableUpdate;
-    setAvailableUpdate(null);
-    setIsDebugUpdate(false);
-    setIsUpdateReady(false);
-    setUpdateError("");
+    resetUpdateState();
     if (update) await update.close();
   }
 
@@ -116,7 +138,8 @@ export function useAppUpdate() {
       await deferUpdate();
       return "deferred";
     }
-    if (!availableUpdate) return "none";
+    // ダウンロードが終わっていない対象は、適用待ちにしません。
+    if (!availableUpdate || !isUpdateReadyRef.current) return "none";
     setUpdateError("");
     installUpdateAfterQuitRef.current = true;
     return isDirty ? "needs-confirmation" : "ready";
@@ -127,7 +150,9 @@ export function useAppUpdate() {
    * `attempted` が true のときは、成功・失敗にかかわらず通常の終了処理には進みません。
    */
   async function installIfPending(): Promise<{ attempted: boolean; error: string | null }> {
-    if (!installUpdateAfterQuitRef.current || !availableUpdate) {
+    if (!installUpdateAfterQuitRef.current || !availableUpdate || !isUpdateReadyRef.current) {
+      // 準備が整っていない適用待ちは、後から勝手に適用されないよう消します。
+      installUpdateAfterQuitRef.current = false;
       return { attempted: false, error: null };
     }
     try {

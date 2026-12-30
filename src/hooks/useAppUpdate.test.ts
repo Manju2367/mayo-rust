@@ -189,6 +189,56 @@ describe("useAppUpdate", () => {
     expect(result.current.isUpdateReady).toBe(false);
   });
 
+  it("ダウンロード未完了では適用準備にならず、完了後に準備できる", async () => {
+    const update = fakeUpdate();
+    let finishDownload: (() => void) | undefined;
+    update.download.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDownload = resolve;
+        }),
+    );
+    checkMock.mockResolvedValue(update as never);
+
+    const { result } = renderHook(() => useAppUpdate());
+    await act(async () => {});
+    expect(result.current.isUpdateDownloading).toBe(true);
+    expect(result.current.isUpdateReady).toBe(false);
+
+    // 未完了のまま「更新する」が来ても、適用待ちにはしません。
+    await expect(result.current.prepareInstall(false)).resolves.toBe("none");
+    await expect(result.current.installIfPending()).resolves.toEqual({
+      attempted: false,
+      error: null,
+    });
+    expect(update.install).not.toHaveBeenCalled();
+
+    await act(async () => finishDownload?.());
+    expect(result.current.isUpdateReady).toBe(true);
+    await expect(result.current.prepareInstall(false)).resolves.toBe("ready");
+  });
+
+  it("ダウンロードに失敗したら対象と進捗を残さず、適用準備にもならない", async () => {
+    const update = fakeUpdate();
+    update.download.mockImplementation(async (onEvent: (event: DownloadEvent) => void) => {
+      onEvent({ event: "Started", data: { contentLength: 200 } });
+      onEvent({ event: "Progress", data: { chunkLength: 50 } });
+      throw new Error("download failed");
+    });
+    checkMock.mockResolvedValue(update as never);
+
+    const { result } = renderHook(() => useAppUpdate());
+    await act(async () => {});
+
+    expect(result.current.updateError).not.toBe("");
+    expect(result.current.availableUpdate).toBeNull();
+    expect(result.current.updateProgress).toBeNull();
+    expect(result.current.isUpdateDownloading).toBe(false);
+    expect(result.current.isUpdateReady).toBe(false);
+    await expect(result.current.prepareInstall(false)).resolves.toBe("none");
+    expect(update.install).not.toHaveBeenCalled();
+  });
+
   it("デバッグ表示は進捗を進めて準備完了になり、更新操作で消える", async () => {
     vi.useFakeTimers();
     debugMock.mockResolvedValue(true);
@@ -210,6 +260,37 @@ describe("useAppUpdate", () => {
       await expect(result.current.prepareInstall(false)).resolves.toBe("deferred");
     });
     expect(result.current.isDebugUpdate).toBe(false);
+    expect(result.current.isUpdateReady).toBe(false);
+    expect(result.current.updateProgress).toBeNull();
+    expect(result.current.isUpdateDownloading).toBe(false);
+  });
+
+  it("デバッグ表示を途中で破棄したら進捗も消え、タイマーで復活しない", async () => {
+    vi.useFakeTimers();
+    debugMock.mockResolvedValue(true);
+
+    const { result } = renderHook(() => useAppUpdate());
+    await act(async () => {});
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(result.current.updateProgress).toBe(20);
+    expect(result.current.isUpdateDownloading).toBe(true);
+
+    await act(async () => {
+      await expect(result.current.prepareInstall(false)).resolves.toBe("deferred");
+    });
+    expect(result.current.isDebugUpdate).toBe(false);
+    expect(result.current.updateProgress).toBeNull();
+    expect(result.current.isUpdateDownloading).toBe(false);
+    expect(result.current.isUpdateReady).toBe(false);
+
+    // 破棄後にタイマーが残っていると、表示が勝手に戻ってしまいます。
+    await act(async () => {
+      vi.advanceTimersByTime(2500);
+    });
+    expect(result.current.updateProgress).toBeNull();
+    expect(result.current.isUpdateDownloading).toBe(false);
     expect(result.current.isUpdateReady).toBe(false);
   });
 });
