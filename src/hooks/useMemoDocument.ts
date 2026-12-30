@@ -1,8 +1,14 @@
 import { useRef, useState, type RefObject } from "react";
 import { useToast } from "@astryxdesign/core/Toast";
-import { saveNote, saveNoteAsNew, type NoteDocument, type NoteExtension } from "../api";
-import type { PendingAction } from "../components/AppDialogs";
+import {
+  saveNote,
+  saveNoteAsNew,
+  type NoteDocument,
+  type NoteExtension,
+  type PendingAction,
+} from "../api";
 import { getErrorMessage } from "../errors";
+import { isMarkdownFilename } from "../noteFilename";
 import type { MemoEditorHandle } from "../components/MemoEditor";
 
 const memoPlaceholders = [
@@ -120,14 +126,23 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
     requestAnimationFrame(() => editor.current?.focus());
   }
 
+  /**
+   * 表示する文書を差し替え、保存済みの状態も同じ内容に揃えます。
+   * 新規・開く・削除後の戻しの3経路で共通に使います。
+   * プレースホルダの更新は新規メモのときだけ行うため、ここには含めません。
+   */
+  function replaceDocument(content: string, nextFilename: string | null, markdown: boolean) {
+    documentGenerationRef.current += 1;
+    setMemo(content);
+    setSavedMemo(content);
+    setFilename(nextFilename);
+    setIsMarkdown(markdown);
+    setSavedIsMarkdown(markdown);
+  }
+
   /** 保存済みメモを保護してから、空の新規メモへ切り替えます。 */
   function applyNewMemo() {
-    documentGenerationRef.current += 1;
-    setMemo("");
-    setSavedMemo("");
-    setFilename(null);
-    setIsMarkdown(false);
-    setSavedIsMarkdown(false);
+    replaceDocument("", null, false);
     setPlaceholder(randomMemoPlaceholder());
     setPendingAction(null);
     onShowMemo();
@@ -155,13 +170,7 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
   }
 
   function applyOpenNote(note: NoteDocument, searchQuery?: string) {
-    documentGenerationRef.current += 1;
-    setMemo(note.content);
-    setSavedMemo(note.content);
-    setFilename(note.filename);
-    const noteIsMarkdown = note.filename.toLowerCase().endsWith(".md");
-    setIsMarkdown(noteIsMarkdown);
-    setSavedIsMarkdown(noteIsMarkdown);
+    replaceDocument(note.content, note.filename, isMarkdownFilename(note.filename));
     setPendingAction(null);
     onShowMemo();
     const searchFocused = onOpenNote?.(note, searchQuery) === true;
@@ -172,12 +181,7 @@ export function useMemoDocument({ editor, onShowMemo, onOpenNote }: MemoDocument
   /** 開いているメモが一覧から削除されたら、空の新規メモに戻します。 */
   function handleNoteDeleted(deletedFilename: string) {
     if (filename !== deletedFilename) return;
-    documentGenerationRef.current += 1;
-    setMemo("");
-    setFilename(null);
-    setSavedMemo("");
-    setIsMarkdown(false);
-    setSavedIsMarkdown(false);
+    replaceDocument("", null, false);
   }
 
   /**

@@ -1,6 +1,4 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -16,6 +14,8 @@ import darkIcon from "./assets/dark.svg";
 import resetIcon from "./assets/reset.svg";
 import NoteList from "./components/NoteList";
 import { hasOpenDialog } from "./dialogOpen";
+import { hideMainWindow } from "./windowVisibility";
+import { isMarkdownFilename } from "./noteFilename";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useThemeMode } from "./hooks/useThemeMode";
 import {
@@ -79,7 +79,7 @@ function App() {
         searchRef.current?.openSearchWithQuery(
           searchQuery,
           note.content,
-          note.filename.toLowerCase().endsWith(".md"),
+          isMarkdownFilename(note.filename),
         ) ?? false
       );
     },
@@ -167,8 +167,8 @@ function App() {
         } else if (currentPage === "list") {
           // フォーカスはページ切替のeffectが描画後に当てます。
           setCurrentPage("memo");
-        } else if (isTauri()) {
-          void getCurrentWindow().hide();
+        } else {
+          hideMainWindow();
         }
       },
     },
@@ -195,7 +195,7 @@ function App() {
           if (event.button !== 0 || event.target !== event.currentTarget || hasOpenDialog()) {
             return;
           }
-          if (isTauri()) void getCurrentWindow().hide();
+          hideMainWindow();
         }}
       >
         <Card width="100%" maxWidth="48rem">

@@ -10,7 +10,15 @@ export interface SearchMatch {
 export const EMPTY_MATCHES: SearchMatch[] = [];
 
 /**
- * Returns the UTF-16 ranges of case-insensitive matches in the memo text.
+ * 検索語を空白区切りの語に分けます。一覧検索とメモ内検索への引き継ぎで
+ * 同じ分け方を使うため、ここに一本化しています。
+ */
+export function splitSearchTerms(query: string): string[] {
+  return query.split(/\s+/u).filter((term) => term !== "");
+}
+
+/**
+ * メモ本文中の、大文字小文字を区別しない一致範囲をUTF-16位置で返します。
  * markdownがtrueのときは、ライブ表示で隠れている記号に触れる一致を除きます。
  * 隠れる範囲の判定は表示側と共通の markdownElements に一本化しています。
  */

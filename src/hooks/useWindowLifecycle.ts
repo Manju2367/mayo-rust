@@ -3,6 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { exitApp } from "../api";
+import { hideMainWindow } from "../windowVisibility";
 import { getErrorMessage } from "../errors";
 import type { useAppUpdate } from "./useAppUpdate";
 import type { MemoEditorHandle } from "../components/MemoEditor";
@@ -133,7 +134,7 @@ export function useWindowLifecycle({
     void appWindow
       .onFocusChanged(({ payload: focused }) => {
         if (!focused) {
-          void appWindow.hide();
+          hideMainWindow();
           return;
         }
         focusCurrentPage();

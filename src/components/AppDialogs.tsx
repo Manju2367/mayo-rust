@@ -5,10 +5,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
-import type { NoteDocument } from "../api";
-
-export type PendingAction =
-  { type: "open"; note: NoteDocument; searchQuery?: string } | { type: "new" };
+import type { PendingAction } from "../api";
 
 interface AppDialogsProps {
   pendingAction: PendingAction | null;

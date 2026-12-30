@@ -28,15 +28,19 @@ export function useMemoFontScale() {
       .catch((error: unknown) => console.error("文字倍率を読み込めませんでした。", error));
   }, []);
 
+  /** 倍率を保存し、失敗したらログに残します。 */
+  function persistFontScale(scale: number) {
+    void saveMemoFontScale(scale).catch((error: unknown) =>
+      console.error("文字倍率を保存できませんでした。", error),
+    );
+  }
+
   function changeFontScale(next: number, shouldSave = true) {
     touchedRef.current = true;
     const clamped = clampMemoFontScale(next);
     if (clamped === fontScaleRef.current) return;
     setFontScale(clamped);
-    if (!shouldSave) return;
-    void saveMemoFontScale(clamped).catch((error: unknown) =>
-      console.error("文字倍率を保存できませんでした。", error),
-    );
+    if (shouldSave) persistFontScale(clamped);
   }
 
   /** スライダーのドラッグ中は表示だけ変え、離したときに保存します。 */
@@ -48,9 +52,7 @@ export function useMemoFontScale() {
     touchedRef.current = true;
     const clamped = clampMemoFontScale(next);
     setFontScale(clamped);
-    void saveMemoFontScale(clamped).catch((error: unknown) =>
-      console.error("文字倍率を保存できませんでした。", error),
-    );
+    persistFontScale(clamped);
   }
 
   return {

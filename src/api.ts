@@ -28,6 +28,13 @@ export type ThemeMode = "light" | "dark";
 /** メモの拡張子です。.mdのときだけMarkdownをライブ表示します。 */
 export type NoteExtension = "txt" | "md";
 
+/**
+ * 未保存の変更がある状態で別のメモへ移ろうとしたときの、確認待ちの操作です。
+ * ダイアログ表示と文書状態の両方から使うため、ここに置きます。
+ */
+export type PendingAction =
+  { type: "open"; note: NoteDocument; searchQuery?: string } | { type: "new" };
+
 /** メモを保存し、保存後のファイル名を返します。拡張子が変わる場合は変換も行います。 */
 export function saveNote(
   note: string,
