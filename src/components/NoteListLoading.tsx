@@ -2,7 +2,6 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
-import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 
 interface LoadingRow extends Record<string, unknown> {
@@ -35,20 +34,28 @@ const columns: TableColumn<LoadingRow>[] = [
   {
     key: "actions",
     header: "操作",
-    width: pixel(96),
-    renderCell: (row) => <Skeleton width="4rem" height="1.5rem" index={row.id + 2} />,
+    width: pixel(48),
+    renderCell: (row) => <Skeleton width="1.5rem" height="1.5rem" index={row.id + 2} />,
   },
 ];
 
-function NoteListLoading() {
+interface NoteListLoadingProps {
+  /**
+   * 見出しと検索窓の骨格も出すか。一覧本体の中で読み込み中表示に
+   * 使う場合は見出しが既にあるため false にします。
+   */
+  showHeader?: boolean;
+}
+
+function NoteListLoading({ showHeader = true }: NoteListLoadingProps) {
   return (
     <VStack gap={3}>
-      <HStack gap={3} vAlign="center" justify="between">
-        <VStack gap={0.5}>
+      {showHeader && (
+        <HStack gap={3} vAlign="end" justify="between" wrap="wrap">
           <Heading level={2}>保存したメモ</Heading>
-          <Text color="secondary">— 件</Text>
-        </VStack>
-      </HStack>
+          <Skeleton width="12rem" height="2rem" />
+        </HStack>
+      )}
       <Table
         data={rows}
         columns={columns}

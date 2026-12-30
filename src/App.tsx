@@ -14,7 +14,8 @@ import { mayoTheme } from "./themes/mayo.js";
 import lightIcon from "./assets/light.svg";
 import darkIcon from "./assets/dark.svg";
 import resetIcon from "./assets/reset.svg";
-import NoteListLoading from "./components/NoteListLoading";
+import NoteList from "./components/NoteList";
+import { hasOpenDialog } from "./dialogOpen";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useThemeMode } from "./hooks/useThemeMode";
 import {
@@ -43,7 +44,6 @@ function countCharacters(text: string): number {
   for (const _segment of graphemeSegmenter.segment(text)) count += 1;
   return count;
 }
-const NoteList = lazy(() => import("./components/NoteList"));
 function App() {
   useShortcutRegistrationWarning();
   const [themeMode, changeThemeMode] = useThemeMode();
@@ -192,11 +192,7 @@ function App() {
         onMouseDown={(event) => {
           // カードの外側の空白を左クリックしたら、Escと同じくウィンドウを隠します。
           // ダイアログ表示中は誤って隠れないよう何もしません。
-          if (
-            event.button !== 0 ||
-            event.target !== event.currentTarget ||
-            document.querySelector("dialog[open]") !== null
-          ) {
+          if (event.button !== 0 || event.target !== event.currentTarget || hasOpenDialog()) {
             return;
           }
           if (isTauri()) void getCurrentWindow().hide();
@@ -297,16 +293,14 @@ function App() {
               </VStack>
             </VStack>
           ) : (
-            <Suspense fallback={<NoteListLoading />}>
-              <NoteList
-                onOpenNote={requestOpenNote}
-                onCreateNew={requestNewMemo}
-                onNoteDeleted={handleNoteDeleted}
-                onDialogOpenChange={onListDialogOpenChange}
-                isSaving={isSaving}
-                onCountTextChange={setNoteCountText}
-              />
-            </Suspense>
+            <NoteList
+              onOpenNote={requestOpenNote}
+              onCreateNew={requestNewMemo}
+              onNoteDeleted={handleNoteDeleted}
+              onDialogOpenChange={onListDialogOpenChange}
+              isSaving={isSaving}
+              onCountTextChange={setNoteCountText}
+            />
           )}
           <HStack className="app-footer" justify="between" vAlign="center" wrap="wrap">
             <HStack className="app-footer-left" gap={2} vAlign="center">

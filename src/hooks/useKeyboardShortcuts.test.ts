@@ -8,6 +8,7 @@ function setup(
   onSearchKeyDown: (event: KeyboardEvent) => boolean = () => false,
   focusMemoSurface: () => void = () => {},
   isDialogOpen = false,
+  save: () => void = () => {},
 ) {
   return renderHook(() =>
     useKeyboardShortcuts({
@@ -17,7 +18,7 @@ function setup(
       onSearchKeyDown,
       focusMemoSurface,
       actions: {
-        save: () => {},
+        save,
         saveAsNew: () => {},
         create: () => {},
         toggleList: () => {},
@@ -106,5 +107,55 @@ describe("メモ画面のTabキー", () => {
     document.body.append(button);
     expect(pressTab(button).defaultPrevented).toBe(false);
     expect(focusMemoSurface).not.toHaveBeenCalled();
+  });
+});
+
+describe("ダイアログ表示判定", () => {
+  function pressCtrlS() {
+    const event = new KeyboardEvent("keydown", {
+      key: "s",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(event);
+    return event;
+  }
+
+  it("refが未更新でも開いているダイアログがあればショートカットを止める", () => {
+    const save = vi.fn();
+    setup(
+      "memo",
+      () => false,
+      () => {},
+      false,
+      save,
+    );
+    document.body.innerHTML = "<dialog open></dialog>";
+    expect(pressCtrlS().defaultPrevented).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("ダイアログがなければショートカットが働く", () => {
+    const save = vi.fn();
+    setup(
+      "memo",
+      () => false,
+      () => {},
+      false,
+      save,
+    );
+    expect(pressCtrlS().defaultPrevented).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("通常の打鍵ではDOM検索をしない", () => {
+    setup("memo");
+    const querySelector = vi.spyOn(document, "querySelector");
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }),
+    );
+    expect(querySelector).not.toHaveBeenCalled();
+    querySelector.mockRestore();
   });
 });
