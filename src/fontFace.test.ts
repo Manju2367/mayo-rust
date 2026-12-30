@@ -12,11 +12,11 @@ const packageJson = readProjectFile("../package.json");
 
 describe("M PLUS 2の@font-face", () => {
   it("通常ウェイトはMedium、600〜800はExtraBoldを使う", () => {
-    expect(css).toContain('src: url("/MPLUS2-Medium.otf")');
+    expect(css).toContain('src: url("/MPLUS2-Medium.woff2")');
     expect(css).toContain("font-weight: 400 500;");
-    expect(css).toContain('src: url("/MPLUS2-ExtraBold.otf")');
+    expect(css).toContain('src: url("/MPLUS2-ExtraBold.woff2")');
     expect(css).toContain("font-weight: 600 800;");
-    expect(css).not.toContain('src: url("/MPLUS2-Bold.otf")');
+    expect(css).not.toContain('src: url("/MPLUS2-Bold.woff2")');
   });
 
   it("Markdownの太字は800、見出しはbold指定のままにする", () => {
@@ -32,7 +32,7 @@ describe("M PLUS 2の@font-face", () => {
     expect(packageJson).not.toContain('"fetch:font"');
     expect(packageJson).not.toContain('"predev"');
     expect(packageJson).not.toContain('"prebuild"');
-    expect(gitignore).not.toContain("public/MPLUS2-Bold.otf");
-    expect(gitignore).not.toContain("public/MPLUS2-ExtraBold.otf");
+    expect(gitignore).not.toContain("public/MPLUS2-Bold.woff2");
+    expect(gitignore).not.toContain("public/MPLUS2-ExtraBold.woff2");
   });
 });

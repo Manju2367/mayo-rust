@@ -2,7 +2,7 @@
    ExtraBoldを使います。ライセンスは public/MPLUS2-OFL.txt を参照してください。 */
 @font-face {
   font-family: "M PLUS 2";
-  src: url("/MPLUS2-Medium.otf") format("opentype");
+  src: url("/MPLUS2-Medium.woff2") format("woff2");
   font-style: normal;
   font-weight: 400 500;
   font-display: swap;
@@ -10,7 +10,7 @@
 
 @font-face {
   font-family: "M PLUS 2";
-  src: url("/MPLUS2-ExtraBold.otf") format("opentype");
+  src: url("/MPLUS2-ExtraBold.woff2") format("woff2");
   font-style: normal;
   font-weight: 600 800;
   font-display: swap;
