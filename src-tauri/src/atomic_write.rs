@@ -66,8 +66,7 @@ fn is_save_temporary_filename(filename: &str) -> bool {
         return false;
     };
     let mut parts = rest.split('-');
-    let (Some(process_id), Some(attempt), None) = (parts.next(), parts.next(), parts.next())
-    else {
+    let (Some(process_id), Some(attempt), None) = (parts.next(), parts.next(), parts.next()) else {
         return false;
     };
     [process_id, attempt]
