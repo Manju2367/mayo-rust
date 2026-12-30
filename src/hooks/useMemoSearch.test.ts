@@ -2,18 +2,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useMemoSearch } from "./useMemoSearch";
+import { createEditorStub } from "../test/editorStub";
 
 function setup(memo: string, isMarkdown = false) {
-  const editor = {
-    current: {
-      focus: () => {},
-      getValue: () => memo,
-      replaceRange: (_start: number, _end: number, _text: string) => true,
-      replaceRanges: (_ranges: { start: number; end: number; text: string }[]) => true,
-      undo: () => true,
-      refresh: () => {},
-    },
-  };
+  const editor = createEditorStub({ getValue: () => memo });
   return renderHook(() => useMemoSearch(memo, isMarkdown, { editor }));
 }
 
@@ -48,19 +40,13 @@ describe("useMemoSearchのMarkdown検索", () => {
 
   it("すべて置換しても隠れた記号を壊さない", () => {
     const replaced: { start: number; end: number; text: string }[][] = [];
-    const editor = {
-      current: {
-        focus: () => {},
-        getValue: () => "**牛乳**と牛乳",
-        replaceRange: (_start: number, _end: number, _text: string) => true,
-        replaceRanges: (ranges: { start: number; end: number; text: string }[]) => {
-          replaced.push(ranges);
-          return true;
-        },
-        undo: () => true,
-        refresh: () => {},
+    const editor = createEditorStub({
+      getValue: () => "**牛乳**と牛乳",
+      replaceRanges: (ranges) => {
+        replaced.push(ranges);
+        return true;
       },
-    };
+    });
     const { result } = renderHook(() => useMemoSearch("**牛乳**と牛乳", true, { editor }));
     act(() => result.current.changeSearchQuery("牛乳"));
     act(() => result.current.setReplaceText("卵"));

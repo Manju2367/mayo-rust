@@ -1,6 +1,8 @@
 mod atomic_write;
 mod notes;
 mod settings;
+#[cfg(test)]
+mod test_support;
 
 use std::sync::Mutex;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -50,6 +52,10 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            // 前回書き込み中に落ちて残った一時ファイルのうち、十分に
+            // 古いものだけを掃除します。失敗しても起動は続けます。
+            notes::cleanup_stale_save_temporaries(app.handle());
+            settings::cleanup_stale_save_temporaries(app.handle());
             // 他アプリや起動中のMayo自身が掴んでいると登録に失敗します。
             // トレイから開く代替経路があるため、失敗しても起動は続けます。
             if let Err(error) = app.global_shortcut().register("CommandOrControl+Alt+M") {
