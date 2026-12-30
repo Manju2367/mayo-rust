@@ -59,7 +59,9 @@ function AppDialogs({
           // 保存中はEsc等でも閉じず、保存の完了を待ちます。
           if (!isOpen && !isSaving) onCancelQuit();
         }}
-        purpose="info"
+        // 他のダイアログ（AlertDialog）と同じく、空白クリックでは閉じず
+        // Escとボタンでのみ閉じます。
+        purpose="form"
       >
         <VStack gap={3}>
           <Heading level={2}>未保存のメモがあります</Heading>

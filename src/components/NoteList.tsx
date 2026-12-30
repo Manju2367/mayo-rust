@@ -248,17 +248,19 @@ function NoteList({
     }
   }, [selectedFilename, notes, searchResults]);
 
-  const displayNotes: NoteSearchResult[] =
-    isSearching && searchResults !== null
-      ? searchResults
-      : notes.map((note) => ({ ...note, snippet: null }));
+  const displayNotes = useMemo<NoteSearchResult[]>(
+    () =>
+      isSearching && searchResults !== null
+        ? searchResults
+        : notes.map((note) => ({ ...note, snippet: null })),
+    [notes, searchResults, isSearching],
+  );
+  const tableData = useMemo(
+    () => displayNotes.map((note) => ({ ...note, actions: "" })),
+    [displayNotes],
+  );
   const { sortedData, sortConfig } = useTableSortableState<NoteTableRow, SortKey>({
-    data: useMemo(
-      () => displayNotes.map((note) => ({ ...note, actions: "" })),
-      // displayNotesは毎回作り直されるため、元の2つを依存にします。
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      [notes, searchResults, isSearching],
-    ),
+    data: tableData,
     defaultSort: [{ sortKey: "updatedAt", direction: "descending" }],
     comparators: {
       filename: (left, right) =>
@@ -535,7 +537,7 @@ function NoteList({
       {searchError && <Text role="alert">{searchError}</Text>}
 
       {isLoading ? (
-        <NoteListLoading />
+        <NoteListLoading showHeader={false} />
       ) : loadError ? (
         <VStack gap={2}>
           <Text role="alert">{loadError}</Text>

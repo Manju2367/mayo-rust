@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { hasOpenDialog } from "../dialogOpen";
 
 interface ShortcutActions {
   save: () => void;
@@ -48,14 +49,13 @@ export function useKeyboardShortcuts({
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
-      const hasOpenDialog = document.querySelector("dialog[open]") !== null;
-      if (
-        event.isComposing ||
-        isDialogOpenRef.current ||
-        isListDialogOpenRef.current ||
-        hasOpenDialog
-      )
-        return;
+      if (event.isComposing || isDialogOpenRef.current || isListDialogOpenRef.current) return;
+      // 通常の打鍵ではDOM検索をしません。ショートカットになりうる
+      // キー（修飾キー付き・Tab・Escape）だけ、refが追いつく前の
+      // 安全網として開いているダイアログを確認します。
+      const mayBeShortcut =
+        event.ctrlKey || event.metaKey || event.key === "Tab" || event.key === "Escape";
+      if (!mayBeShortcut || hasOpenDialog()) return;
       const key = event.key.toLowerCase();
       const hasModifier = event.ctrlKey || event.metaKey;
       if (
