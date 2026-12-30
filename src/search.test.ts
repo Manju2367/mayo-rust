@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findMatches } from "./search";
+import { findMatches, splitSearchTerms } from "./search";
 
 describe("findMatches", () => {
   it("空の検索文字列では一致なし", () => {
@@ -99,5 +99,15 @@ describe("findMatchesのMarkdown表示", () => {
     const raw = "```\n# コード\n```\n__太字__";
     expect(findMatches(raw, "#", true)).toHaveLength(1);
     expect(findMatches(raw, "__", true)).toHaveLength(2);
+  });
+});
+
+describe("splitSearchTerms", () => {
+  it("半角・全角スペース区切りで分け、空の語を除く", () => {
+    expect(splitSearchTerms("牛乳 卵")).toEqual(["牛乳", "卵"]);
+    expect(splitSearchTerms("牛乳　卵")).toEqual(["牛乳", "卵"]);
+    expect(splitSearchTerms("  牛乳   卵  ")).toEqual(["牛乳", "卵"]);
+    expect(splitSearchTerms("")).toEqual([]);
+    expect(splitSearchTerms("   ")).toEqual([]);
   });
 });

@@ -12,6 +12,8 @@ import { VStack } from "@astryxdesign/core/VStack";
 import NoteListLoading from "./NoteListLoading";
 import { getErrorMessage } from "../errors";
 import { nextWrappedIndex } from "../wrappedIndex";
+import { splitSearchTerms } from "../search";
+import { isMarkdownFilename } from "../noteFilename";
 import {
   deleteNote,
   listNotes,
@@ -56,7 +58,7 @@ type SortKey = "filename" | "updatedAt";
  * （一覧検索の判定と揃えるためです）。
  */
 export function filenameHighlightRanges(filename: string, query: string): [number, number][] {
-  const terms = query.split(/\s+/u).filter((term) => term !== "");
+  const terms = splitSearchTerms(query);
   if (terms.length === 0) return [];
   let lowerFilename = "";
   // 小文字化後の各位置に対応する、元の文字列での開始・終了位置です。
@@ -98,8 +100,7 @@ export function filenameHighlightRanges(filename: string, query: string): [numbe
 }
 
 /** ファイル名の中で検索語に一致した部分をハイライトして返します。 */
-function renderFilenameHighlights(filename: string, query: string) {
-  const ranges = filenameHighlightRanges(filename, query);
+function renderFilenameHighlights(filename: string, ranges: [number, number][]) {
   if (ranges.length === 0) return filename;
   ranges.sort((left, right) => left[0] - right[0]);
   const merged: [number, number][] = [];
@@ -123,14 +124,17 @@ function renderFilenameHighlights(filename: string, query: string) {
   return parts;
 }
 
+// セルごとに生成すると行数分コストがかかるため、モジュールで1つだけ持ちます。
+const updatedAtFormatter = new Intl.DateTimeFormat("ja-JP", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 function formatUpdatedAt(timestamp: number) {
-  return new Date(timestamp).toLocaleString("ja-JP", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return updatedAtFormatter.format(timestamp);
 }
 
 function NoteList({
@@ -272,6 +276,18 @@ function NoteList({
   });
   const sortPlugin = useTableSortable<NoteTableRow, SortKey>(sortConfig);
 
+  // ファイル名ハイライトの範囲は、検索語と表示行が変わったときだけ計算します。
+  // 描画のたびに全行分を計算し直さないためです。
+  const filenameHighlights = useMemo(() => {
+    const rangesByFilename = new Map<string, [number, number][]>();
+    if (isSearching) {
+      for (const note of sortedData) {
+        rangesByFilename.set(note.filename, filenameHighlightRanges(note.filename, searchQuery));
+      }
+    }
+    return rangesByFilename;
+  }, [isSearching, searchQuery, sortedData]);
+
   useEffect(() => {
     setSelectedFilename(null);
   }, [sortConfig]);
@@ -332,8 +348,13 @@ function NoteList({
               onFocus={() => setSelectedFilename(note.filename)}
               onClick={() => void handleOpenNote(note)}
             >
-              {isSearching ? renderFilenameHighlights(note.filename, searchQuery) : note.filename}
-              {note.filename.toLowerCase().endsWith(".md") && (
+              {isSearching
+                ? renderFilenameHighlights(
+                    note.filename,
+                    filenameHighlights.get(note.filename) ?? [],
+                  )
+                : note.filename}
+              {isMarkdownFilename(note.filename) && (
                 <Badge label="MD" variant="neutral" className="note-md-badge" />
               )}
             </Button>
@@ -398,7 +419,7 @@ function NoteList({
       openingFilename,
       requestDelete,
       isSearching,
-      searchQuery,
+      filenameHighlights,
     ],
   );
 

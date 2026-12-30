@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { EMPTY_MATCHES, findMatches } from "../search";
+import { EMPTY_MATCHES, findMatches, splitSearchTerms } from "../search";
 import { nextWrappedIndex } from "../wrappedIndex";
 import type { MemoEditorHandle } from "../components/MemoEditor";
 
@@ -41,11 +41,23 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
   isSearchOpenRef.current = isSearchOpen;
   isReplaceOpenRef.current = isReplaceOpen;
 
+  /**
+   * 描画後に検索欄へフォーカスし、続けて afterFocus で選択範囲を整えます。
+   * 検索バーを開く3経路（開いた直後のeffect・Ctrl+F・一覧からの引き継ぎ）で
+   * 共通に使います。描画前は検索欄がまだ無いため、同期的に呼んでも届きません。
+   */
+  function focusSearchInputSoon(afterFocus: (input: HTMLInputElement | null) => void) {
+    requestAnimationFrame(() => {
+      const input = searchInput.current;
+      input?.focus();
+      afterFocus(input);
+    });
+  }
+
   useEffect(() => {
     if (!isSearchOpen) return;
-    requestAnimationFrame(() => {
-      searchInput.current?.focus();
-      if (selectOnOpenRef.current) searchInput.current?.select();
+    focusSearchInputSoon((input) => {
+      if (selectOnOpenRef.current) input?.select();
       selectOnOpenRef.current = true;
     });
   }, [isSearchOpen]);
@@ -53,10 +65,7 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
   /** 検索バーを開いて検索欄へフォーカスします。 */
   function openSearch() {
     setIsSearchOpen(true);
-    requestAnimationFrame(() => {
-      searchInput.current?.focus();
-      searchInput.current?.select();
-    });
+    focusSearchInputSoon((input) => input?.select());
   }
 
   /**
@@ -69,7 +78,7 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
     content: string,
     contentIsMarkdown: boolean,
   ): boolean {
-    const terms = query.split(/\s+/u).filter((term) => term !== "");
+    const terms = splitSearchTerms(query);
     const term = terms.find(
       (candidate) => findMatches(content, candidate, contentIsMarkdown).length > 0,
     );
@@ -78,16 +87,13 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
     setSearchQuery(term);
     setActiveMatchIndex(0);
     setIsSearchOpen(true);
-    requestAnimationFrame(() => {
-      const input = searchInput.current;
-      if (!input) return;
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-    });
+    focusSearchInputSoon((input) =>
+      input?.setSelectionRange(input.value.length, input.value.length),
+    );
     return true;
   }
 
-  /** Closes the search controls and restores focus to the memo editor. */
+  /** 検索バーを閉じて、フォーカスをメモエディタへ戻します。 */
   function closeSearch() {
     setIsSearchOpen(false);
     setIsReplaceOpen(false);
@@ -130,7 +136,7 @@ export function useMemoSearch(memo: string, isMarkdown: boolean, { editor }: Mem
     return isSearchOpen ? matches : findMatches(memo, searchQuery, isMarkdown);
   }
 
-  /** Moves the active match by one result, wrapping at either end. */
+  /** 選択中の一致を1つ進め、端では反対側へ回り込みます。 */
   function moveSearchMatch(direction: -1 | 1) {
     const current = currentMatches();
     if (current.length === 0) return;

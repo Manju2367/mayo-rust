@@ -44,6 +44,15 @@ interface TextChange {
   insert?: string;
 }
 
+/**
+ * リスト項目のインデントを1段戻すときに消す文字数を返します。
+ * タブ終わりなら1文字、スペースなら最大で1段分です。
+ * 空項目のEnterと、項目全体のShift+Tabで共通に使います。
+ */
+function listDedentWidth(indent: string): number {
+  return indent.endsWith("\t") ? 1 : Math.min(LIST_INDENT_SPACES, indent.length);
+}
+
 /** 次のリスト項目の行頭記号（インデント込み）を作ります。 */
 function nextListMarker(list: ListLine, indent = list.indent): string {
   if (list.kind === "task") return `${indent}- [ ] `;
@@ -116,9 +125,7 @@ export const continueList: Command = (view) => {
   if (list.content.trim() === "") {
     // 空の項目です。インデントを1段戻すか、記号を消して終了します。
     if (list.indent.length > 0) {
-      const dedent = list.indent.endsWith("\t")
-        ? 1
-        : Math.min(LIST_INDENT_SPACES, list.indent.length);
+      const dedent = listDedentWidth(list.indent);
       view.dispatch({
         changes: { from: line.from, to: line.from + dedent },
         selection: { anchor: range.from - dedent },
@@ -365,7 +372,7 @@ function addItemBlockTargets(
 ): void {
   const item = analyzed[itemLineNumber - 1].list;
   if (!item || targets.has(itemLineNumber)) return;
-  const dedent = item.indent.endsWith("\t") ? 1 : Math.min(LIST_INDENT_SPACES, item.indent.length);
+  const dedent = listDedentWidth(item.indent);
   const endLineNumber = itemBlockEnd(analyzed, itemLineNumber);
   for (let lineNumber = itemLineNumber; lineNumber <= endLineNumber; lineNumber += 1) {
     if (targets.has(lineNumber)) continue;

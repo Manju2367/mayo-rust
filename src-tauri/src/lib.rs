@@ -22,7 +22,7 @@ pub fn run() {
         // 二重起動を防ぎ、後発の起動では既存ウィンドウを表示します。
         // 他のプラグインより先に登録する必要があります。
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_main_window(app);
+            show_main_window(app, "window-shown");
         }))
         .manage(ShortcutRegistrationError::default())
         .plugin(tauri_plugin_prevent_default::init())
@@ -43,9 +43,7 @@ pub fn run() {
                         if window.is_visible().unwrap_or(false) {
                             let _ = window.hide();
                         } else {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                            let _ = window.emit("window-shown", ());
+                            show_main_window(app, "window-shown");
                         }
                     }
                 })
@@ -106,12 +104,8 @@ pub fn run() {
                         // 切り替えに失敗した場合は実際の登録状態へチェックを戻す。
                         let enabled = toggle_autostart(app);
                         let _ = autostart_item.set_checked(enabled);
-                    } else if event.id() == "quit"
-                        && let Some(window) = app.get_webview_window("main")
-                    {
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                        let _ = window.emit("tray-quit-request", ());
+                    } else if event.id() == "quit" {
+                        show_main_window(app, "tray-quit-request");
                     }
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -121,7 +115,7 @@ pub fn run() {
                         ..
                     } = event
                     {
-                        show_main_window(tray.app_handle());
+                        show_main_window(tray.app_handle(), "window-shown");
                     }
                 })
                 .build(app)?;
@@ -146,14 +140,15 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
-/// メインウィンドウを表示してフォーカスし、表示されたことを
-/// フロントエンドへ知らせます。トレイクリックと二重起動時の
-/// 既存ウィンドウ表示で共通に使います。
-fn show_main_window(app: &AppHandle) {
+/// メインウィンドウを表示してフォーカスし、指定したイベントで
+/// フロントエンドへ知らせます。トレイクリック、二重起動時の
+/// 既存ウィンドウ表示、ショートカットでの表示、トレイからの
+/// 終了要求で共通に使います。
+fn show_main_window(app: &AppHandle, event_name: &str) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.set_focus();
-        let _ = window.emit("window-shown", ());
+        let _ = window.emit(event_name, ());
     }
 }
 

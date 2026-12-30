@@ -1,3 +1,7 @@
+// このファイルはアプリから直接importされず、Astryx CLIへの入力専用です。
+// `npm run theme:build` で src/themes/mayo.css 等の生成物を作ります。
+// 生成物が古いままではCIのテーマ鮮度チェックで落ちるため、
+// ここを変更したら theme:build を実行して生成物もコミットしてください。
 import { defineTheme } from "@astryxdesign/core/theme";
 import { neutralTheme } from "@astryxdesign/theme-neutral";
 
