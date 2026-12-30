@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.7.2",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
@@ -13,7 +16,7 @@
     "format:check": "prettier --check .",
     "version:bump": "node scripts/version-bump.mjs",
     "tauri": "tauri",
-    "astryx": "node node_modules/@astryxdesign/cli/clients/cli/bin/astryx.mjs",
+    "astryx": "astryx",
     "theme:build": "npm run astryx -- theme build src/themes/mayoTheme.ts --out src/themes/mayo.css"
   },
   "dependencies": {

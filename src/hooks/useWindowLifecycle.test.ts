@@ -2,18 +2,10 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useWindowLifecycle } from "./useWindowLifecycle";
+import { createEditorStub } from "../test/editorStub";
 
 function setup(currentPage: "memo" | "list", isSearchOpen: boolean, hasPendingAction = false) {
-  const editor = {
-    current: {
-      focus: vi.fn(),
-      getValue: () => "",
-      replaceRange: () => true,
-      replaceRanges: () => true,
-      undo: () => true,
-      refresh: () => {},
-    },
-  };
+  const editor = createEditorStub();
   const props = {
     editor,
     currentPage,

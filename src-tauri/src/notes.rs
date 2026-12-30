@@ -64,6 +64,17 @@ fn notes_directory(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(directory)
 }
 
+/// メモ保存先に残った古い一時ファイルを掃除します（起動時用）。
+/// 保存先が取得できない場合は何もしません。
+pub fn cleanup_stale_save_temporaries(app: &AppHandle) {
+    if let Ok(directory) = notes_directory(app) {
+        crate::atomic_write::cleanup_stale_temporary_files(
+            &directory,
+            std::time::SystemTime::now(),
+        );
+    }
+}
+
 /// メモとして扱う拡張子（.txt / .md）かどうかを返します。
 fn is_note_filename(filename: &str) -> bool {
     let lower = filename.to_ascii_lowercase();
@@ -403,18 +414,8 @@ pub fn delete_note(app: AppHandle, filename: String) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn test_directory(name: &str) -> PathBuf {
-        // 同じ名前のテストが並列実行されても衝突しないよう、呼び出しごとに
-        // 連番を付けて一意なディレクトリにします。
-        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let sequence = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "mayo-notes-test-{}-{name}-{sequence}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(&directory).unwrap();
-        directory
+    fn test_directory(name: &str) -> crate::test_support::TestDirectory {
+        crate::test_support::TestDirectory::new(&format!("notes-{name}"))
     }
 
     #[test]
@@ -433,7 +434,6 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(remaining.len(), 1);
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -451,7 +451,6 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(remaining.len(), 1);
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -470,7 +469,6 @@ mod tests {
             fs::read_to_string(directory.join("買い物.txt")).unwrap(),
             "既存"
         );
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -480,7 +478,6 @@ mod tests {
         let filename = available_rename_filename(&directory, "買い物", "旅行.txt", "txt").unwrap();
 
         assert_eq!(filename, "買い物.txt");
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -492,7 +489,6 @@ mod tests {
         let filename = available_rename_filename(&directory, "買い物", "旅行.txt", "txt").unwrap();
 
         assert_eq!(filename, "買い物 (2).txt");
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -504,7 +500,6 @@ mod tests {
             available_rename_filename(&directory, "買い物 (1)", "買い物 (1).txt", "txt").unwrap();
 
         assert_eq!(filename, "買い物 (1).txt");
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -515,7 +510,6 @@ mod tests {
         let filename = available_rename_filename(&directory, "foo", "Foo.txt", "txt").unwrap();
 
         assert_eq!(filename, "Foo.txt");
-        fs::remove_dir_all(directory).unwrap();
     }
     #[test]
     fn scan_note_entries_skips_non_notes_and_directories() {
@@ -528,7 +522,6 @@ mod tests {
         let entries = scan_note_entries(&directory).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].filename, "メモ.txt");
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -558,13 +551,12 @@ mod tests {
         assert_eq!(filenames, vec!["新しい.md", "古い.txt"]);
         assert_eq!(notes[0].updated_at, 2_000);
         assert_eq!(notes[1].updated_at, 1_000);
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn list_notes_errors_when_directory_is_missing() {
         let directory = test_directory("list-missing");
-        fs::remove_dir_all(&directory).unwrap();
+        fs::remove_dir_all(directory.path()).unwrap();
         assert!(list_notes_in_directory(&directory).is_err());
     }
 
@@ -582,7 +574,6 @@ mod tests {
         // 消えた後の読み込み・削除はエラーになります。
         assert!(open_note_in_directory(&directory, "メモ.txt".to_owned()).is_err());
         assert!(delete_note_in_directory(&directory, "メモ.txt").is_err());
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -592,7 +583,6 @@ mod tests {
         assert!(open_note_in_directory(&directory, "../メモ.txt".to_owned()).is_err());
         assert!(delete_note_in_directory(&directory, "../メモ.txt").is_err());
         assert!(delete_note_in_directory(&directory, "CON.txt").is_err());
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -607,7 +597,6 @@ mod tests {
         assert_eq!(results[0].filename, "買い物.txt");
         // タイトルに一致する語があるため、スニペットは付きません。
         assert!(results[0].snippet.is_none());
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -620,7 +609,6 @@ mod tests {
         let results = search_notes_in_directory(&directory, "買い物").unwrap();
         assert_eq!(results.len(), 1);
         assert!(results[0].snippet.is_none());
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -637,7 +625,6 @@ mod tests {
             .map(|segment| segment.text.as_str())
             .collect();
         assert_eq!(highlighted, vec!["Hello"]);
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -663,7 +650,6 @@ mod tests {
             .map(|segment| segment.text.as_str())
             .collect();
         assert_eq!(highlighted, vec!["牛乳"]);
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -682,7 +668,6 @@ mod tests {
             text,
             format!("…{}牛乳{}…", "あ".repeat(15), "い".repeat(15))
         );
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -697,7 +682,6 @@ mod tests {
         // .md 同士が衝突したらナンバリングします。
         let filename = save_new_note(&directory, "買い物", "本文2", "md").unwrap();
         assert_eq!(filename, "買い物 (1).md");
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -715,7 +699,6 @@ mod tests {
             fs::read_to_string(directory.join("買い物.md")).unwrap(),
             "買い物\n牛乳と卵"
         );
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -732,7 +715,6 @@ mod tests {
             fs::read_to_string(directory.join("買い物.md")).unwrap(),
             "別のメモ"
         );
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -745,7 +727,6 @@ mod tests {
 
         assert_eq!(filename, "旅行.md");
         assert!(!directory.join("買い物.md").exists());
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -759,7 +740,6 @@ mod tests {
         let mut filenames: Vec<&str> = results.iter().map(|r| r.filename.as_str()).collect();
         filenames.sort();
         assert_eq!(filenames, vec!["日記.txt", "買い物.md"]);
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -792,7 +772,6 @@ mod tests {
             fs::read_to_string(directory.join(&filename)).unwrap(),
             "新しい題\n本文"
         );
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -807,7 +786,6 @@ mod tests {
             fs::read_to_string(directory.join("新しい題.txt")).unwrap(),
             "既存"
         );
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -871,7 +849,6 @@ mod tests {
         let filename =
             save_note_as_new_in_directory(&directory, "- [ ] 買い物\n牛乳", None, "md").unwrap();
         assert_eq!(filename, "買い物.md");
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -916,7 +893,6 @@ mod tests {
             .map(|segment| segment.text.as_str())
             .collect();
         assert_eq!(text, "太字と文字");
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -984,7 +960,6 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-        fs::remove_dir_all(directory).unwrap();
     }
     #[test]
     fn search_does_not_match_part_of_a_lowercase_expansion() {
@@ -1014,7 +989,6 @@ mod tests {
         // 境界に揃わない一致の後ろにある通常の一致は拾います。
         fs::write(directory.join("memo.txt"), "İ i").unwrap();
         assert_eq!(search_notes_in_directory(&directory, "i").unwrap().len(), 1);
-        fs::remove_dir_all(directory).unwrap();
     }
     #[test]
     fn markdown_visible_text_matches_shared_fixtures() {

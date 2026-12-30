@@ -73,6 +73,17 @@ fn load_settings_from(directory: &Path) -> Result<AppSettings, String> {
     }
 }
 
+/// 設定保存先に残った古い一時ファイルを掃除します（起動時用）。
+/// 保存先が取得できない場合は何もしません。
+pub fn cleanup_stale_save_temporaries(app: &AppHandle) {
+    if let Ok(directory) = settings_directory(app) {
+        crate::atomic_write::cleanup_stale_temporary_files(
+            &directory,
+            std::time::SystemTime::now(),
+        );
+    }
+}
+
 fn load_settings(app: &AppHandle) -> Result<AppSettings, String> {
     load_settings_from(&settings_directory(app)?)
 }
@@ -96,7 +107,8 @@ fn save_settings(app: &AppHandle, settings: &AppSettings) -> Result<(), String> 
 
 /// 倍率を範囲内に収め、10%刻みに丸めます。
 fn clamp_memo_font_scale(scale: u32) -> u32 {
-    let stepped = ((scale + 5) / 10) * 10;
+    // 設定ファイルが壊れて極端な値が入っていても溢れないようにします。
+    let stepped = (scale.saturating_add(5) / 10) * 10;
     stepped.clamp(MEMO_FONT_SCALE_MIN, MEMO_FONT_SCALE_MAX)
 }
 
@@ -136,20 +148,9 @@ pub fn save_memo_font_scale(app: AppHandle, scale: u32) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
-    fn test_directory(name: &str) -> PathBuf {
-        // 同じ名前のテストが並列実行されても衝突しないよう、呼び出しごとに
-        // 連番を付けて一意なディレクトリにします。
-        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let sequence = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "mayo-settings-test-{}-{name}-{sequence}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(&directory).unwrap();
-        directory
+    fn test_directory(name: &str) -> crate::test_support::TestDirectory {
+        crate::test_support::TestDirectory::new(&format!("settings-{name}"))
     }
 
     #[test]
@@ -158,6 +159,7 @@ mod tests {
         assert_eq!(clamp_memo_font_scale(104), 100);
         assert_eq!(clamp_memo_font_scale(105), 110);
         assert_eq!(clamp_memo_font_scale(10), MEMO_FONT_SCALE_MIN);
+        assert_eq!(clamp_memo_font_scale(u32::MAX), MEMO_FONT_SCALE_MAX);
         assert_eq!(clamp_memo_font_scale(999), MEMO_FONT_SCALE_MAX);
     }
 
@@ -177,7 +179,6 @@ mod tests {
 
         assert_eq!(settings.theme_mode, "light");
         assert_eq!(settings.memo_font_scale, MEMO_FONT_SCALE_DEFAULT);
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -195,7 +196,6 @@ mod tests {
             fs::read_to_string(directory.join(BROKEN_SETTINGS_FILENAME)).unwrap(),
             "{\"themeMode\":"
         );
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -218,7 +218,6 @@ mod tests {
         save_settings_to(&directory, &settings).unwrap();
         let loaded = load_settings_from(&directory).unwrap();
         assert_eq!(loaded.theme_mode, "light");
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -236,7 +235,6 @@ mod tests {
             fs::read_to_string(directory.join(BROKEN_SETTINGS_FILENAME)).unwrap(),
             "not json"
         );
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -258,6 +256,5 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(remaining.len(), 1);
-        fs::remove_dir_all(directory).unwrap();
     }
 }

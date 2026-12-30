@@ -3,6 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { saveNote, saveNoteAsNew } from "../api";
 import { useMemoDocument } from "./useMemoDocument";
+import { createEditorStub } from "../test/editorStub";
 
 const showToast = vi.fn();
 
@@ -31,16 +32,7 @@ function deferred<T>() {
 
 function setup() {
   const editorValue = { current: "" };
-  const editor = {
-    current: {
-      focus: vi.fn(),
-      getValue: () => editorValue.current,
-      replaceRange: () => true,
-      replaceRanges: () => true,
-      undo: () => true,
-      refresh: () => {},
-    },
-  };
+  const editor = createEditorStub({ getValue: () => editorValue.current });
   const onShowMemo = vi.fn();
   const onOpenNote = vi.fn((): boolean | void => undefined);
   const { result } = renderHook(() => useMemoDocument({ editor, onShowMemo, onOpenNote }));
