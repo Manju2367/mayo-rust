@@ -9,12 +9,7 @@ import {
 } from "@codemirror/view";
 import { markdownInput } from "./markdownInput";
 import type { LinkHoverHandler } from "./markdownLink";
-import {
-  analyzeListLines,
-  isOpenableUrl,
-  listIndentLevel,
-  type AnalyzedListLine,
-} from "./markdownShared";
+import { analyzeListLines, isOpenableUrl, type AnalyzedListLine } from "./markdownShared";
 import { collectMarkdownElements, markdownParser, type ListItemElement } from "./markdownElements";
 
 /**
@@ -171,6 +166,7 @@ export function buildMarkdownDecorations(state: EditorState): {
   atomicRanges: DecorationSet;
 } {
   const doc = state.doc;
+  const analyzedLines = analyzeListLines(doc);
   const decorations: Range<Decoration>[] = [];
   const atomic: Range<Decoration>[] = [];
 
@@ -277,7 +273,7 @@ export function buildMarkdownDecorations(state: EditorState): {
     }
   }
 
-  decorateContinuationLines(analyzeListLines(doc));
+  decorateContinuationLines(analyzedLines);
 
   return {
     decorations: Decoration.set(decorations, true),
@@ -293,7 +289,8 @@ export function buildMarkdownDecorations(state: EditorState): {
     // 要素にならないため、生テキストのまま表示されます。
     // 記号の後続空白までを固定幅領域に含め、行頭インデントは
     // 表示上隠して、入れ子段数に応じた左余白に置き換えます。
-    decorateListLine(line.from, listIndentLevel(parsed.indent), false);
+    // 表示段数はインデント幅ではなく、構造上の祖先項目の数で決めます。
+    decorateListLine(line.from, analyzedLines[doc.lineAt(line.from).number - 1]?.level ?? 0, false);
     hide(line.from, line.from + parsed.indent.length);
 
     if (item.isTask) {

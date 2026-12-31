@@ -169,7 +169,7 @@ describe("markdownLivePreviewの装飾", () => {
   });
 
   it("リスト行には入れ子段数に応じた行装飾が付き、行頭スペースは隠れる", () => {
-    const doc = "- 親\n    - 子\n        - 孫\n本文";
+    const doc = "- 親\n  - 子\n    - 孫\n本文";
     const { collected } = decorationsAt(doc, doc.length);
     const listLines = collected.filter((d) => d.className === "memo-md-list-line");
     expect(listLines.map((d) => d.style)).toEqual([
@@ -177,7 +177,19 @@ describe("markdownLivePreviewの装飾", () => {
       "--memo-md-indent: 1",
       "--memo-md-indent: 2",
     ]);
-    expect(hiddenRanges(doc, doc.length)).toEqual(expect.arrayContaining(["    ", "        "]));
+    expect(hiddenRanges(doc, doc.length)).toEqual(expect.arrayContaining(["  ", "    "]));
+  });
+
+  it("従来の4スペース字下げでも段数は構造通りに表示される", () => {
+    const doc = "- 親\n    - 子\n        - 孫\n本文";
+    const listLines = decorationsAt(doc, doc.length).collected.filter(
+      (d) => d.className === "memo-md-list-line",
+    );
+    expect(listLines.map((d) => d.style)).toEqual([
+      "--memo-md-indent: 0",
+      "--memo-md-indent: 1",
+      "--memo-md-indent: 2",
+    ]);
   });
 
   it("カーソル行の生記号も固定幅の記号領域に入る", () => {
@@ -350,7 +362,7 @@ describe("markdownLivePreviewの装飾", () => {
       // 空の続き行と、その後ろの続き行。
       ["- 項目\n  \n  続き\n本文", [2, 3]],
       // 続き行でない字下げ行を挟むと文脈が閉じます。
-      ["- 項目\n    字下げ\n  続きのつもり\n本文", []],
+      ["- 項目\n   字下げ\n  続きのつもり\n本文", []],
       // 親の続き行で入れ子の文脈が閉じ、深い字下げは親の追加段の続き行です。
       ["- 親\n    - 子\n  親の続き\n      子の続きのつもり\n本文", [3, 4]],
       // 続き行だけを1段深くした行も続き行として装飾されます。

@@ -114,14 +114,14 @@ describe("リスト操作の実キー", () => {
     expect(result.head).toBe(result.doc.length);
     // もう一度Tabすると、その行だけがさらに1段深くなります。
     const again = pressKey(result.doc, result.head, "Tab");
-    expect(again.doc).toBe("- 項目\n      ");
+    expect(again.doc).toBe("- 項目\n    ");
     expect(again.head).toBe(again.doc.length);
   });
 
   it("続き行でTab / Shift+Tabするとその行だけが動く", () => {
     const doc = "- 一つ\n  続き\n- 二つ";
     const indented = pressKey(doc, doc.indexOf("続き"), "Tab");
-    expect(indented.doc).toBe("- 一つ\n      続き\n- 二つ");
+    expect(indented.doc).toBe("- 一つ\n    続き\n- 二つ");
     expect(indented.head).toBe(indented.doc.indexOf("続き"));
     const outdented = pressKey(indented.doc, indented.head, "Tab", true);
     expect(outdented.doc).toBe(doc);

@@ -94,7 +94,7 @@ function insertTab(view: EditorView): boolean {
 
 /**
  * Shift+Tabで選択行の行頭インデントを1段（タブ文字1つ、または
- * 半角スペース最大4つ）戻します。Markdownのリスト文脈では
+ * 半角スペース最大2つ）戻します。Markdownのリスト文脈では
  * markdownInput側の処理が先に働くため、ここに来るのは通常行と
  * .txtの行だけです。インデントがなければ何もしません。
  * 以前はShift+Tabでもタブ文字が挿入されていました。
@@ -111,7 +111,7 @@ function outdentLines(view: EditorView): boolean {
       if (seenLineNumbers.has(lineNumber)) continue;
       seenLineNumbers.add(lineNumber);
       const line = state.doc.line(lineNumber);
-      const indent = /^(?:\t| {1,4})/.exec(line.text);
+      const indent = /^(?:\t| {1,2})/.exec(line.text);
       if (indent) changes.push({ from: line.from, to: line.from + indent[0].length });
     }
   }
