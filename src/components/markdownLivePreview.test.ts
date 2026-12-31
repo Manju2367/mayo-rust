@@ -10,7 +10,7 @@ import {
   markdownSelectionSignature,
 } from "./markdownLivePreview";
 import { collectMarkdownElements, markdownParser } from "./markdownElements";
-import { analyzeListLines } from "./markdownInput";
+import { analyzeListLines } from "./markdownShared";
 
 interface CollectedDecoration {
   from: number;

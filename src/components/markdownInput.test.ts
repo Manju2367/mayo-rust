@@ -3,17 +3,15 @@ import { history, undo } from "@codemirror/commands";
 import type { Command, EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import {
-  analyzeListLines,
   continueList,
-  findLinkUrlAt,
   indentList,
   insertListContinuation,
-  isOpenableUrl,
   outdentList,
-  parseListLine,
   removeListMarker,
   toggleBold,
 } from "./markdownInput";
+import { findLinkUrlAt } from "./markdownLink";
+import { analyzeListLines, isOpenableUrl, parseListLine } from "./markdownShared";
 import { markdownLivePreview } from "./markdownLivePreview";
 
 /** コマンドを最小限のEditorView代わりで実行し、結果の本文とカーソルを返します。 */

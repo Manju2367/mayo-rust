@@ -7,7 +7,8 @@ import {
   WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
-import { markdownInput, type LinkHoverHandler } from "./markdownInput";
+import { markdownInput } from "./markdownInput";
+import type { LinkHoverHandler } from "./markdownLink";
 import {
   analyzeListLines,
   isOpenableUrl,
