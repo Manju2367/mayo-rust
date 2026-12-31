@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import MemoEditor, { type MemoEditorHandle } from "./MemoEditor";
-import { findLinkUrlAtEvent } from "./markdownInput";
+import { findLinkUrlAtEvent } from "./markdownLink";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(async () => {}) }));
