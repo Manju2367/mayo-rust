@@ -60,7 +60,7 @@ describe("useAppUpdate", () => {
 
     expect(debugMock).not.toHaveBeenCalled();
     expect(checkMock).not.toHaveBeenCalled();
-    expect(result.current.availableUpdate).toBeNull();
+    expect(result.current.hasAvailableUpdate).toBe(false);
     await expect(result.current.prepareInstall(false)).resolves.toBe("none");
   });
 
@@ -70,7 +70,7 @@ describe("useAppUpdate", () => {
     const { result } = renderHook(() => useAppUpdate());
     await act(async () => {});
 
-    expect(result.current.availableUpdate).toBeNull();
+    expect(result.current.hasAvailableUpdate).toBe(false);
     expect(result.current.isUpdateDownloading).toBe(false);
     expect(result.current.isUpdateReady).toBe(false);
     expect(result.current.updateError).toBe("");
@@ -92,7 +92,7 @@ describe("useAppUpdate", () => {
     const { result } = renderHook(() => useAppUpdate());
     await act(async () => {});
 
-    expect(result.current.availableUpdate).toBe(update);
+    expect(result.current.hasAvailableUpdate).toBe(true);
     expect(result.current.updateProgress).toBe(100);
     expect(result.current.isUpdateDownloading).toBe(false);
     expect(result.current.isUpdateReady).toBe(true);
@@ -231,7 +231,7 @@ describe("useAppUpdate", () => {
     await act(async () => {});
 
     expect(result.current.updateError).not.toBe("");
-    expect(result.current.availableUpdate).toBeNull();
+    expect(result.current.hasAvailableUpdate).toBe(false);
     expect(result.current.updateProgress).toBeNull();
     expect(result.current.isUpdateDownloading).toBe(false);
     expect(result.current.isUpdateReady).toBe(false);

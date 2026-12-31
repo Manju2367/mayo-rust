@@ -1,35 +1,29 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { HStack } from "@astryxdesign/core/HStack";
-import { ProgressBar } from "@astryxdesign/core/ProgressBar";
-import { Slider } from "@astryxdesign/core/Slider";
 import { Text } from "@astryxdesign/core/Text";
 import { Theme } from "@astryxdesign/core/theme";
 import { VStack } from "@astryxdesign/core/VStack";
 import { mayoTheme } from "./themes/mayo.js";
 import lightIcon from "./assets/light.svg";
 import darkIcon from "./assets/dark.svg";
-import resetIcon from "./assets/reset.svg";
 import NoteList from "./components/NoteList";
 import { hasOpenDialog } from "./dialogOpen";
 import { hideMainWindow } from "./windowVisibility";
 import { isMarkdownFilename } from "./noteFilename";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useThemeMode } from "./hooks/useThemeMode";
-import {
-  MEMO_FONT_SCALE_MAX,
-  MEMO_FONT_SCALE_MIN,
-  MEMO_FONT_SCALE_STEP,
-  useMemoFontScale,
-} from "./hooks/useMemoFontScale";
+import { useMemoFontScale } from "./hooks/useMemoFontScale";
 import { useMemoSearch } from "./hooks/useMemoSearch";
 import { useMemoDocument } from "./hooks/useMemoDocument";
 import { useWindowLifecycle } from "./hooks/useWindowLifecycle";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useShortcutRegistrationWarning } from "./hooks/useShortcutRegistrationWarning";
 import SearchToolbar from "./components/SearchToolbar";
+import UpdateHeaderStatus from "./components/UpdateHeaderStatus";
+import MemoFileHeading from "./components/MemoFileHeading";
+import AppFooter from "./components/AppFooter";
 import MemoEditor, { type MemoEditorHandle } from "./components/MemoEditor";
 import { EMPTY_MATCHES } from "./search";
 import "./App.css";
@@ -85,7 +79,7 @@ function App() {
     },
   });
   const {
-    availableUpdate,
+    hasAvailableUpdate,
     isDebugUpdate,
     updateProgress,
     isUpdateDownloading,
@@ -209,42 +203,16 @@ function App() {
                   </Text>
                 </HStack>
                 <HStack gap={2} vAlign="center">
-                  {(availableUpdate !== null || isDebugUpdate || updateError !== "") && (
-                    <HStack className="update-header-status" gap={2} vAlign="center">
-                      {(isUpdateDownloading || updateError) && (
-                        <Text color="secondary" role={updateError ? "alert" : undefined}>
-                          {updateError ? "更新を適用できませんでした" : "更新をダウンロード中"}
-                        </Text>
-                      )}
-                      {isUpdateDownloading && (
-                        <VStack className="update-progress-slot" gap={0}>
-                          <ProgressBar
-                            label="アップデートのダウンロード"
-                            value={updateProgress ?? 0}
-                            isIndeterminate={updateProgress === null}
-                            isLabelHidden
-                            hasValueLabel={updateProgress !== null}
-                          />
-                        </VStack>
-                      )}
-                      {isUpdateReady && (
-                        <Button
-                          tabIndex={-1}
-                          label="更新する"
-                          variant="primary"
-                          onClick={() => void installUpdate()}
-                        />
-                      )}
-                      {updateError && (
-                        <Button
-                          tabIndex={-1}
-                          label="閉じる"
-                          variant="secondary"
-                          onClick={dismissUpdateError}
-                        />
-                      )}
-                    </HStack>
-                  )}
+                  <UpdateHeaderStatus
+                    hasAvailableUpdate={hasAvailableUpdate}
+                    isDebugUpdate={isDebugUpdate}
+                    updateProgress={updateProgress}
+                    isUpdateDownloading={isUpdateDownloading}
+                    isUpdateReady={isUpdateReady}
+                    updateError={updateError}
+                    onInstallUpdate={() => void installUpdate()}
+                    onDismissUpdateError={dismissUpdateError}
+                  />
                   <Button
                     tabIndex={-1}
                     className="theme-toggle"
@@ -258,22 +226,9 @@ function App() {
                   />
                 </HStack>
               </HStack>
-              <HStack className="memo-file-heading" gap={2}>
-                <HStack className="memo-file-info" gap={2} vAlign="end">
-                  <Text>{filename ? filename.replace(/\.(?:txt|md)$/i, "") : "新規メモ"}</Text>
-                  <Badge
-                    label={isMarkdown ? "MD" : "TXT"}
-                    variant="neutral"
-                    className={isMarkdown ? "note-md-badge memo-format-badge" : "memo-format-badge"}
-                  />
-                  {isDirty ? (
-                    <Badge label="＊ 未保存" variant="red" />
-                  ) : (
-                    filename && <Badge label="✓ 保存済み" variant="success" />
-                  )}
-                </HStack>
+              <MemoFileHeading filename={filename} isMarkdown={isMarkdown} isDirty={isDirty}>
                 {search.isSearchOpen && <SearchToolbar search={search} />}
-              </HStack>
+              </MemoFileHeading>
 
               <VStack
                 className="memo-editor-layer"
@@ -302,53 +257,16 @@ function App() {
               onCountTextChange={setNoteCountText}
             />
           )}
-          <HStack className="app-footer" justify="between" vAlign="center" wrap="wrap">
-            <HStack className="app-footer-left" gap={2} vAlign="center">
-              <Text color="secondary">
-                {currentPage === "memo"
-                  ? `${characterCount.toLocaleString("ja-JP")} 文字`
-                  : noteCountText}
-              </Text>
-              {currentPage === "memo" && hoveredLinkUrl && (
-                <span className="app-footer-link-url" title={hoveredLinkUrl}>
-                  {hoveredLinkUrl}
-                </span>
-              )}
-            </HStack>
-            {currentPage === "memo" && (
-              <HStack gap={1} vAlign="center">
-                <Button
-                  tabIndex={-1}
-                  className="memo-font-reset"
-                  label="文字倍率を100%に戻す"
-                  isIconOnly
-                  icon={<img className="memo-search-icon" src={resetIcon} alt="" />}
-                  variant="ghost"
-                  size="sm"
-                  onClick={resetZoom}
-                />
-                {/* スライダーのつまみはAstryx側でtabIndexが固定され外せないため、
-                    Tabで到達しないようuseKeyboardShortcuts側で止めています。 */}
-                <Slider
-                  label="文字倍率"
-                  isLabelHidden
-                  value={fontScale}
-                  min={MEMO_FONT_SCALE_MIN}
-                  max={MEMO_FONT_SCALE_MAX}
-                  step={MEMO_FONT_SCALE_STEP}
-                  valueDisplay="none"
-                  width="6rem"
-                  onChange={(value: number | [number, number]) => previewFontScale(value as number)}
-                  onChangeEnd={(value: number | [number, number]) =>
-                    commitFontScale(value as number)
-                  }
-                />
-                <Text color="secondary" className="memo-font-scale-value">
-                  {fontScale}%
-                </Text>
-              </HStack>
-            )}
-          </HStack>
+          <AppFooter
+            currentPage={currentPage}
+            characterCount={characterCount}
+            noteCountText={noteCountText}
+            hoveredLinkUrl={hoveredLinkUrl}
+            fontScale={fontScale}
+            onResetZoom={resetZoom}
+            onPreviewFontScale={previewFontScale}
+            onCommitFontScale={commitFontScale}
+          />
         </Card>
         <Text className="blank-click-hint" color="secondary">
           空白部分をクリックして閉じる

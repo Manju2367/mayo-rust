@@ -231,6 +231,8 @@ html[data-theme="dark"] .memo-search-icon {
   overflow-x: hidden;
   --focus-outline-offset: calc(-1 * var(--focus-outline-width));
   --button-focus-offset: calc(-1 * var(--focus-outline-width));
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-emphasized) var(--color-background-muted);
 }
 
 .app-footer {
@@ -252,11 +254,6 @@ html[data-theme="dark"] .memo-search-icon {
   white-space: nowrap;
 }
 
-.note-list-panel {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-border-emphasized) var(--color-background-muted);
-}
-
 .note-list-panel::-webkit-scrollbar,
 .memo-editor .cm-scroller::-webkit-scrollbar {
   width: var(--spacing-1);
@@ -273,7 +270,8 @@ html[data-theme="dark"] .memo-search-icon {
   background: var(--color-border-emphasized);
 }
 
-.app-shell:focus,
+/* 一覧パネルはtabIndex=-1でプログラムからフォーカスを受けるため、輪郭は出しません。
+   .app-shellはフォーカス可能でないので、そちらの規則は置きません。 */
 .note-list-panel:focus {
   outline: none;
 }
