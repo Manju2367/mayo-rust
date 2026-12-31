@@ -92,6 +92,7 @@ describe("findMatchesのMarkdown表示", () => {
     expect(findMatches("文章\n2. 項目", "2", true)).toHaveLength(1);
     // 通常のリスト記号は従来通り対象外です。
     expect(findMatches("- 親\n    - 子", "-", true)).toEqual([]);
+    expect(findMatches("- 親\n  - 子\n    - 孫", "-", true)).toEqual([]);
     expect(findMatches("文章\n1. 項目", "1", true)).toEqual([]);
   });
 

@@ -12,7 +12,7 @@ import { GFM, parser } from "@lezer/markdown";
 export const markdownParser = parser.configure([GFM]);
 
 /** インデント1段分のスペース数です。 */
-export const LIST_INDENT_SPACES = 4;
+export const LIST_INDENT_SPACES = 2;
 
 /** リスト行の行頭記号を分解したものです。 */
 export interface ListLine {
@@ -61,18 +61,11 @@ export function parseListLine(text: string): ListLine | null {
   };
 }
 
-/** 行頭インデントを表示上の入れ子段数に直します（タブは1段）。 */
-export function listIndentLevel(indent: string): number {
-  let width = 0;
-  for (const char of indent) width += char === "\t" ? LIST_INDENT_SPACES : 1;
-  return Math.round(width / LIST_INDENT_SPACES);
-}
-
 /** 続き行の判定結果です。 */
 export interface ContinuationLineInfo {
   /** 親リスト項目の行番号です。 */
   parentLineNumber: number;
-  /** 行頭の半角スペースの数です（親項目の本文開始位置＋追加段数×4）。 */
+  /** 行頭の半角スペースの数です（親項目の本文開始位置＋追加段数×2）。 */
   indentLength: number;
   /** 親項目の本文位置から追加で深くした段数です。 */
   extraLevels: number;
@@ -90,6 +83,10 @@ export interface AnalyzedListLine {
   list: ListLine | null;
   /** 続き行ならその判定、そうでなければnullです。 */
   continuation: ContinuationLineInfo | null;
+  /** 表示上の入れ子段数です（リスト項目は祖先項目の数、続き行はその段数）。 */
+  level: number;
+  /** リスト項目の親項目のインデント文字数です。親がなければnullです。 */
+  parentIndentLength: number | null;
 }
 
 /**
@@ -181,12 +178,17 @@ function classifyListLines(
 }
 
 /** 分解済みの項目から、続き行判定用の文脈を作ります。 */
-function listContext(lineNumber: number, list: ListLine, shallowerIndent: number): ListContext {
+function listContext(
+  lineNumber: number,
+  list: ListLine,
+  shallowerIndent: number,
+  level: number,
+): ListContext {
   return {
     lineNumber,
     indentLength: list.indent.length,
     contentIndent: list.markerLength,
-    level: listIndentLevel(list.indent),
+    level,
     shallowerIndent,
   };
 }
@@ -233,7 +235,7 @@ const analyzedCache = new WeakMap<Text, AnalyzedListLine[]>();
  * 矢印スキップ・再ナンバリングの対象にしません。
  *
  * 続き行は、まだ閉じていないリスト項目のうち、行頭の半角スペース数が
- * 本文開始位置（インデント＋記号幅）か、そこから1段（4スペース）単位で
+ * 本文開始位置（インデント＋記号幅）か、そこから1段（2スペース）単位で
  * 深くした位置に一致する項目の続き行として判定します。続き行だけを
  * Tabで深くした場合も、スペースが見える通常の字下げではなく、
  * 続き行として表示・入力の両方で扱うためです。入れ子の項目を挟んで親項目の続き行に
@@ -273,7 +275,13 @@ export function analyzeListLines(doc: Text, tree?: Tree): AnalyzedListLine[] {
     const rawInsideItem = rawLines.get(lineNumber);
     if (rawInsideItem !== undefined) {
       if (!rawInsideItem) stack = [];
-      analyzed.push({ lineNumber, list: null, continuation: null });
+      analyzed.push({
+        lineNumber,
+        list: null,
+        continuation: null,
+        level: 0,
+        parentIndentLength: null,
+      });
       continue;
     }
 
@@ -289,13 +297,29 @@ export function analyzeListLines(doc: Text, tree?: Tree): AnalyzedListLine[] {
             ancestor.lineNumber,
             ancestor.parsed,
             stack[stack.length - 1]?.contentIndent ?? 0,
+            stack.length,
           ),
         );
       }
+      // 表示段数はインデント幅ではなく祖先項目の数で決めます。
+      // 2スペースでも従来の4スペースでも、入れ子の深さ通りに表示されます。
+      const level = stack.length;
+      const parentIndentLength = stack[stack.length - 1]?.indentLength ?? null;
       stack.push(
-        listContext(lineNumber, supportedLine.list, stack[stack.length - 1]?.contentIndent ?? 0),
+        listContext(
+          lineNumber,
+          supportedLine.list,
+          stack[stack.length - 1]?.contentIndent ?? 0,
+          level,
+        ),
       );
-      analyzed.push({ lineNumber, list: supportedLine.list, continuation: null });
+      analyzed.push({
+        lineNumber,
+        list: supportedLine.list,
+        continuation: null,
+        level,
+        parentIndentLength,
+      });
       continue;
     }
 
@@ -309,16 +333,25 @@ export function analyzeListLines(doc: Text, tree?: Tree): AnalyzedListLine[] {
       const contextIndex = indent.length === 0 ? -1 : findContinuationContext(stack, indent.length);
       if (contextIndex === -1) {
         stack = [];
-        analyzed.push({ lineNumber, list: null, continuation: null });
+        analyzed.push({
+          lineNumber,
+          list: null,
+          continuation: null,
+          level: 0,
+          parentIndentLength: null,
+        });
         continue;
       }
       const context = stack[contextIndex];
       // 続き行より深い項目の文脈は終わったものとして捨てます。
       stack = stack.slice(0, contextIndex + 1);
+      const continuation = continuationInfo(context, indent.length);
       analyzed.push({
         lineNumber,
         list: null,
-        continuation: continuationInfo(context, indent.length),
+        continuation,
+        level: continuation.level,
+        parentIndentLength: null,
       });
       continue;
     }
@@ -327,7 +360,13 @@ export function analyzeListLines(doc: Text, tree?: Tree): AnalyzedListLine[] {
     // 続き行の位置に合っていても、行頭スペースを隠したりしません。
     if (/^[ \t]*(?:[-*+]|\d+[.)])[ \t]/.test(line.text)) {
       stack = [];
-      analyzed.push({ lineNumber, list: null, continuation: null });
+      analyzed.push({
+        lineNumber,
+        list: null,
+        continuation: null,
+        level: 0,
+        parentIndentLength: null,
+      });
       continue;
     }
 
@@ -335,15 +374,24 @@ export function analyzeListLines(doc: Text, tree?: Tree): AnalyzedListLine[] {
     const contextIndex = indentLength === 0 ? -1 : findContinuationContext(stack, indentLength);
     if (contextIndex === -1) {
       stack = [];
-      analyzed.push({ lineNumber, list: null, continuation: null });
+      analyzed.push({
+        lineNumber,
+        list: null,
+        continuation: null,
+        level: 0,
+        parentIndentLength: null,
+      });
       continue;
     }
     const context = stack[contextIndex];
     stack = stack.slice(0, contextIndex + 1);
+    const continuation = continuationInfo(context, indentLength);
     analyzed.push({
       lineNumber,
       list: null,
-      continuation: continuationInfo(context, indentLength),
+      continuation,
+      level: continuation.level,
+      parentIndentLength: null,
     });
   }
 

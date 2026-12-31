@@ -537,6 +537,9 @@ describe("MemoEditor", () => {
         container.querySelector(".cm-content")?.dispatchEvent(event);
       });
     };
+    // 1段は2スペースなので、4スペースは2回で戻ります。
+    pressShiftTab();
+    expect(ref.current?.getValue()).toBe("  本文");
     pressShiftTab();
     expect(ref.current?.getValue()).toBe("本文");
     // インデントがなければ何も入りません。

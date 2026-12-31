@@ -465,7 +465,7 @@
   },
   {
     "input": "- 親\n    # 見出し",
-    "visible": "親\n    見出し"
+    "visible": "親\n見出し"
   },
   {
     "input": "- ## 見出し ##",
@@ -558,5 +558,29 @@
   {
     "input": "| a |\n|---|\n# 見出し",
     "visible": "| a |\n|---|\n見出し"
+  },
+  {
+    "input": "- 親\n  - 子\n    - 孫",
+    "visible": "親\n子\n孫"
+  },
+  {
+    "input": "- 親\n    - 子\n        - 孫",
+    "visible": "親\n子\n孫"
+  },
+  {
+    "input": "1. 親\n  - 子",
+    "visible": "親\n子"
+  },
+  {
+    "input": "- [ ] 親\n  - 子",
+    "visible": "親\n子"
+  },
+  {
+    "input": "- 親\n  続き\n    深い続き",
+    "visible": "親\n続き\n深い続き"
+  },
+  {
+    "input": "- 親\n   続き",
+    "visible": "親\n   続き"
   }
 ]

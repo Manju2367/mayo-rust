@@ -252,16 +252,28 @@ pub(super) fn markdown_visible_text(content: &str) -> String {
             continue;
         }
         // 項目の中で深く字下げされた見出しも、記号だけが隠れています。
+        // 続き行の位置に合う場合は、続き行インデントも隠れています。
         let heading_indent = line.chars().take_while(|c| *c == ' ').count();
         if heading_indent >= 4
             && !parent_stack.is_empty()
             && let Some(visible) = strip_heading_marker(&line[heading_indent..])
         {
-            visible_lines.push(format!(
-                "{}{}",
-                &line[..heading_indent],
-                visible_inline_markdown(&visible)
-            ));
+            let context_index = if separated_by_blank {
+                None
+            } else {
+                find_continuation_context(&list_stack, heading_indent)
+            };
+            if let Some(context_index) = context_index {
+                list_stack.truncate(context_index + 1);
+                parent_stack = list_stack.clone();
+                visible_lines.push(visible_inline_markdown(&visible));
+            } else {
+                visible_lines.push(format!(
+                    "{}{}",
+                    &line[..heading_indent],
+                    visible_inline_markdown(&visible)
+                ));
+            }
             separated_by_blank = false;
             after_blank = false;
             paragraph_open = false;
@@ -342,10 +354,14 @@ pub(super) fn markdown_visible_text(content: &str) -> String {
     visible_lines.join("\n")
 }
 
-/// 続き行の位置に合うリスト文脈を探します（本文開始位置か、そこから4単位で深い位置）。
+/// リストのインデント1段分のスペース数です（フロント側と揃えます）。
+const LIST_INDENT_SPACES: usize = 2;
+
+/// 続き行の位置に合うリスト文脈を探します（本文開始位置か、そこから1段単位で深い位置）。
 fn find_continuation_context(stack: &[ListContext], indent: usize) -> Option<usize> {
     stack.iter().rposition(|context| {
-        indent >= context.marker_len && (indent - context.marker_len).is_multiple_of(4)
+        indent >= context.marker_len
+            && (indent - context.marker_len).is_multiple_of(LIST_INDENT_SPACES)
     })
 }
 
