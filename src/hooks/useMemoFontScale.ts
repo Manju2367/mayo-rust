@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { loadMemoFontScale, saveMemoFontScale } from "../api";
 
 export const MEMO_FONT_SCALE_MIN = 50;
@@ -29,37 +29,55 @@ export function useMemoFontScale() {
   }, []);
 
   /** 倍率を保存し、失敗したらログに残します。 */
-  function persistFontScale(scale: number) {
+  const persistFontScale = useCallback((scale: number) => {
     void saveMemoFontScale(scale).catch((error: unknown) =>
       console.error("文字倍率を保存できませんでした。", error),
     );
-  }
+  }, []);
 
-  function changeFontScale(next: number, shouldSave = true) {
-    touchedRef.current = true;
-    const clamped = clampMemoFontScale(next);
-    if (clamped === fontScaleRef.current) return;
-    setFontScale(clamped);
-    if (shouldSave) persistFontScale(clamped);
-  }
+  const changeFontScale = useCallback(
+    (next: number, shouldSave = true) => {
+      touchedRef.current = true;
+      const clamped = clampMemoFontScale(next);
+      if (clamped === fontScaleRef.current) return;
+      setFontScale(clamped);
+      if (shouldSave) persistFontScale(clamped);
+    },
+    [persistFontScale],
+  );
 
   /** スライダーのドラッグ中は表示だけ変え、離したときに保存します。 */
-  function previewFontScale(next: number) {
-    changeFontScale(next, false);
-  }
+  const previewFontScale = useCallback(
+    (next: number) => changeFontScale(next, false),
+    [changeFontScale],
+  );
 
-  function commitFontScale(next: number) {
-    touchedRef.current = true;
-    const clamped = clampMemoFontScale(next);
-    setFontScale(clamped);
-    persistFontScale(clamped);
-  }
+  const commitFontScale = useCallback(
+    (next: number) => {
+      touchedRef.current = true;
+      const clamped = clampMemoFontScale(next);
+      setFontScale(clamped);
+      persistFontScale(clamped);
+    },
+    [persistFontScale],
+  );
+
+  // 呼び出し側で memo 化した部品へ渡しても再描画を招かないよう、参照を安定させます。
+  const zoomIn = useCallback(
+    () => changeFontScale(fontScaleRef.current + MEMO_FONT_SCALE_STEP),
+    [changeFontScale],
+  );
+  const zoomOut = useCallback(
+    () => changeFontScale(fontScaleRef.current - MEMO_FONT_SCALE_STEP),
+    [changeFontScale],
+  );
+  const resetZoom = useCallback(() => changeFontScale(MEMO_FONT_SCALE_DEFAULT), [changeFontScale]);
 
   return {
     fontScale,
-    zoomIn: () => changeFontScale(fontScaleRef.current + MEMO_FONT_SCALE_STEP),
-    zoomOut: () => changeFontScale(fontScaleRef.current - MEMO_FONT_SCALE_STEP),
-    resetZoom: () => changeFontScale(MEMO_FONT_SCALE_DEFAULT),
+    zoomIn,
+    zoomOut,
+    resetZoom,
     previewFontScale,
     commitFontScale,
   };

@@ -177,7 +177,8 @@ export function useAppUpdate() {
   }
 
   return {
-    availableUpdate,
+    // 対象そのものは表示側で使わないため、有無だけを渡します。
+    hasAvailableUpdate: availableUpdate !== null,
     isDebugUpdate,
     updateProgress,
     isUpdateDownloading,
