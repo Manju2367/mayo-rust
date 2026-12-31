@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { HStack } from "@astryxdesign/core/HStack";
@@ -215,7 +216,6 @@ function App() {
                   />
                   <Button
                     tabIndex={-1}
-                    className="theme-toggle"
                     label={
                       themeMode === "light" ? "ダークモードに切り替え" : "ライトモードに切り替え"
                     }
@@ -268,9 +268,11 @@ function App() {
             onCommitFontScale={commitFontScale}
           />
         </Card>
-        <Text className="blank-click-hint" color="secondary">
-          空白部分をクリックして閉じる
-        </Text>
+        <Badge
+          label="空白部分をクリックして閉じる"
+          variant="neutral"
+          className="blank-click-hint"
+        />
 
         {(pendingAction !== null || isQuitDialogOpen) && (
           <Suspense fallback={null}>

@@ -44,22 +44,6 @@ img {
   object-fit: contain;
 }
 
-.theme-toggle {
-  display: grid;
-  width: var(--size-element-md);
-  height: var(--size-element-md);
-  place-items: center;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-element);
-  background-color: var(--color-background-card);
-  cursor: pointer;
-}
-
-.theme-toggle img {
-  width: 1.25em;
-  height: 1.25em;
-}
-
 .update-header-status {
   min-width: 0;
 }
@@ -347,13 +331,8 @@ html[data-theme="dark"] .memo-search-icon {
   height: 1em;
 }
 
-/* 空白クリックの案内。クリックは下の空白へ透過させます。 */
+/* 空白クリックの案内。見た目はBadgeに任せ、クリックだけ下の空白へ透過させます。 */
 .blank-click-hint {
-  padding: var(--spacing-2) var(--spacing-3);
-  border: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
-  border-radius: var(--radius-container);
-  background-color: color-mix(in srgb, var(--color-background-card) 82%, transparent);
-  font-size: var(--font-size-sm);
   pointer-events: none;
 }
 
